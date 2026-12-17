@@ -1,0 +1,33 @@
+# Godot Boost guidelines
+
+This project uses **Godot {{version}}**. Godot 3 code and many older Godot 4 examples do not work here.
+
+## Tools
+
+The `godot-boost` MCP server runs the project's own Godot. Prefer its tools over guessing:
+
+- `project_info`: start here in a new session. Check it before inventing an autoload, input action, layer or class.
+- `search_docs`: the class reference for the installed version. Look up any method, property or signal you are not sure about.
+- `scene_tree`: read a scene's structure before writing code that uses its nodes.
+- `check_scripts`: run it on the scripts you edited, before saying the work is done.
+- `run_project`: confirm that the change works at run time. Compiling is not enough.
+- `read_logs`: read it first when the user reports a crash or error.
+- `run_gdscript`: try a small piece of code in the project.
+
+## Project files
+
+- Never edit `.godot/` or `*.import`. Godot generates them, and `.godot/` stays out of version control.
+- Follow the project's existing folder structure, naming and patterns before applying a general rule.
+- Use `res://` for project files and `user://` for saves and settings. `res://` is read-only in exported games.
+- The editor can overwrite scenes and `project.godot` that are open. After editing them, tell the user to reload.
+- Change a `.tscn` by hand only for small edits. Keep IDs unique, and declare each `ext_resource` before it is used.
+
+## Design
+
+- Build with small scenes and composition. Call down to children, and emit signals up to parents.
+- Use an autoload only for state or services that the whole game needs.
+- Use a custom `Resource` for data such as items, stats and levels. Loaded resources are shared, so duplicate one before changing it for a single instance.
+- Put movement and physics queries in `_physics_process()`, and visuals in `_process()`. Multiply by `delta` where the API expects an amount per frame.
+- `move_and_slide()` takes no arguments and already applies `delta` to `velocity`.
+- Read input through Input Map actions, not key codes. Use `_unhandled_input()` for gameplay so the UI can consume events first.
+- Free nodes with `queue_free()`. Check `is_instance_valid()` before using a node that may be gone.

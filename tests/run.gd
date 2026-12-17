@@ -1,0 +1,302 @@
+extends SceneTree
+## Runs all tests: godot --headless --path . -s res://tests/run.gd
+
+const GodotText := preload("res://addons/godot_boost/core/godot_text.gd")
+const Installer := preload("res://addons/godot_boost/core/installer.gd")
+const Output := preload("res://addons/godot_boost/core/output.gd")
+const Project := preload("res://addons/godot_boost/core/project.gd")
+const Tools := preload("res://addons/godot_boost/core/tools.gd")
+const Docs := preload("res://addons/godot_boost/core/docs.gd")
+const McpClient := preload("mcp_client.gd")
+
+var _failures := 0
+var _checks := 0
+var _current := ""
+var _game := OS.get_temp_dir().path_join("godot-boost-test-%d" % OS.get_process_id())
+var _client := McpClient.new()
+
+
+func _init() -> void:
+	for method in get_script().get_script_method_list():
+		if method.name.begins_with("test_"):
+			_current = method.name
+			var before := _failures
+			# A script error aborts the test, which then returns false.
+			check(call(method.name), "the test ran to its end")
+			print("%s %s" % ["ok  " if _failures == before else "FAIL", method.name])
+	_remove(_game)
+	print("%d checks, %d failures" % [_checks, _failures])
+	quit(1 if _failures else 0)
+
+
+# Unit tests
+
+
+func test_text_parser() -> bool:
+	var sections := GodotText.parse("[a x=\"1 ]\" y=[\"p\", \"q r\"]]\nk = \"two\nlines = \\\"x\\\"\"\n; comment\nz=Vector2(1, 2)\n")
+	eq(sections.size(), 1)
+	eq(GodotText.unquote(sections[0].attrs.x), "1 ]")
+	eq(GodotText.strings(sections[0].attrs.y), PackedStringArray(["p", "q r"]))
+	eq(GodotText.unquote(sections[0].props.k), "two\nlines = \"x\"")
+	eq(sections[0].props.z, "Vector2(1, 2)")
+	return true
+
+
+func test_paths_stay_inside_the_project() -> bool:
+	eq(Project.to_res("a/./b/../c.gd"), "res://a/c.gd")
+	eq(Project.to_res(ProjectSettings.globalize_path("res://a.gd")), "res://a.gd")
+	for outside in ["res://../secret", "/etc/passwd", "a/../../b", "user://x", "C:/x"]:
+		eq(Project.to_res(outside), "", outside)
+	return true
+
+
+func test_error_parsing() -> bool:
+	var error := "SCRIPT ERROR: Parse Error: Bad.\n          at: GDScript::reload (res://a.gd:3)\n"
+	var engine := "\u001b[31mERROR: Oops.\n   at: fn (core/x.cpp:9)\n   GDScript backtrace (most recent call first):\n       [0] _ready (res://b.gd:5)\n"
+	var issues := Output.parse_issues(error + "noise\n" + error + engine)
+	eq(Output.format_issues(issues), "ERROR res://a.gd:3: Parse Error: Bad.\nERROR _ready (res://b.gd:5): Oops.")
+	return true
+
+
+func test_snippet_wrapping() -> bool:
+	eq(Tools.wrap_snippet("if true:\n\tprint(1)").source, "extends Node\nfunc run():\n\tif true:\n\t\tprint(1)\n\tpass\n")
+	eq(Tools.wrap_snippet("if true:\n  print(1)").source, "extends Node\nfunc run():\n    if true:\n      print(1)\n    pass\n")
+	eq(Tools.wrap_snippet("extends Node\nfunc run():\n\tpass").offset, 0)
+	return true
+
+
+func test_guideline_merging() -> bool:
+	var first := Installer.merge_block("# Mine\n", "v1")
+	eq(Installer.merge_block(first + "\nAfter\n", "v2"), "# Mine\n\n<godot-boost-guidelines>\nv2\n</godot-boost-guidelines>\n\nAfter\n")
+	has(Installer.merge_block("<godot-boost-guidelines>\nno end", "x"), "Error:")
+	return true
+
+
+func test_guidelines_match_the_version() -> bool:
+	var older := Installer.compose_guidelines({"version": "4.4", "addons": []})
+	has(older, "Since Godot 4.4")
+	has_not(older, "Since Godot 4.5")
+	has(Installer.compose_guidelines({"version": "4.10", "addons": []}), "Since Godot 4.6")
+	return true
+
+
+func test_config_merging() -> bool:
+	var server := {"command": "godot", "args": ["-s", "x"]}
+	var json := Installer.merge_json("{\n    \"timeout\": 30,\n    \"ratio\": 0.5,\n    \"mcpServers\": {\"a\": {\"command\": \"b\"}}\n}", server)
+	has(json, "\n    \"timeout\": 30,\n    \"ratio\": 0.5,")
+	eq(JSON.parse_string(json).mcpServers, {"a": {"command": "b"}, "godot-boost": server})
+	eq(Installer.merge_json(json, server), json)
+	has(Installer.merge_json("{ nope", server), "Error:")
+	has(Installer.merge_json("[]", server), "Error:")
+	var toml := Installer.merge_toml("[mcp_servers.godot-boost]\ncommand = \"old\"\nargs = [\"old\"]\n\n[other]\na = 1\n", server)
+	eq(toml, "[mcp_servers.godot-boost]\ncommand = \"godot\"\nargs = [\"-s\",\"x\"]\n\n[other]\na = 1\n")
+	eq(Installer.merge_toml(toml, server), toml)
+	return true
+
+
+func test_docs_search() -> bool:
+	var docs := Docs.new()
+	eq(docs.load_reference(), "")
+	eq(docs.to_markdown("Use [method foo] on [Node].[codeblocks][gdscript]\nfoo()\n[/gdscript][csharp]\nFoo();\n[/csharp][/codeblocks]"),
+			"Use `foo` on `Node`.\n```gdscript\nfoo()\n```")
+	var cases: Array = JSON.parse_string(FileAccess.get_file_as_string("res://tests/search_cases.json"))
+	var found := 0
+	for case: Array in cases:
+		var titles := docs.search_titles(case[0], 5)
+		if Array(case[1].split("|")).any(func(t: String) -> bool: return t in titles):
+			found += 1
+		else:
+			print("    not in the top 5: %s => %s" % [case[0], ", ".join(titles)])
+	print("    %d of %d searches found the expected entry" % [found, cases.size()])
+	check(found >= cases.size() * 0.85, "search quality")
+	eq(docs.search_titles("CharacterBody2D.global_position", 1), PackedStringArray(["Node2D.global_position"]))
+	has(docs.describe_class("timer"), "signal timeout()")
+	_check_documented_apis(docs)
+	return true
+
+
+## Every engine class and member named in the guidelines and skills must exist.
+func _check_documented_apis(docs: Docs) -> void:
+	var files := PackedStringArray()
+	for dir in ["guidelines", "skills/godot-gut-testing", "skills/godot-performance", "skills/godot-scenes-and-signals"]:
+		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
+			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
+	var ignored := ["GutTest", "PascalCase"]
+	check(files.size() >= 9, "guideline files found")
+	for path in files:
+		var since := path.get_file().get_basename()
+		if since.is_valid_float() and since.get_slice(".", 1).to_int() > Engine.get_version_info().minor:
+			continue
+		# The table of Godot 3 syntax lists names that must not exist.
+		var text := FileAccess.get_file_as_string(path).get_slice("| Do not write", 0)
+		for m in RegEx.create_from_string("`([A-Z][a-z]+(?:[A-Z0-9]\\w*)+)(?:\\.([a-z]\\w+)\\b(?!\\*))?").search_all(text):
+			var owner := m.get_string(1)
+			if owner in ignored or "_" in owner:
+				continue
+			if docs.find_class(owner).is_empty():
+				check(false, "%s names an unknown class: %s" % [path.get_file(), owner])
+			elif m.get_string(2) and not docs.search_titles("%s.%s" % [owner, m.get_string(2)], 1)[0].ends_with("." + m.get_string(2)):
+				check(false, "%s names an unknown member: %s.%s" % [path.get_file(), owner, m.get_string(2)])
+
+
+# Tests in a copy of the fixture game, through the real install script and server
+
+
+func test_z1_install() -> bool:
+	_copy("res://tests/fixture", _game)
+	_copy("res://addons/godot_boost", _game.path_join("addons/godot_boost"))
+	_write("CLAUDE.md", "# My rules\n")
+	_write(".claude/skills/godot-performance/SKILL.md", "mine")
+	var output := _install(["claude", "cursor", "codex"])
+	has(output, "Warning: Skipped .claude/skills/godot-performance")
+	eq(_read(".claude/skills/godot-performance/SKILL.md"), "mine")
+	check(_read("CLAUDE.md").begins_with("# My rules\n\n<godot-boost-guidelines>"), "CLAUDE.md keeps its content")
+	has(_read("CLAUDE.md"), "- Gut 9.5.0 (`addons/gut`)")
+	for path in [".mcp.json", ".cursor/mcp.json", ".codex/config.toml", "AGENTS.md", ".agents/skills/godot-gut-testing/SKILL.md"]:
+		check(FileAccess.file_exists(_game.path_join(path)), path + " exists")
+	return true
+
+
+func test_z2_install_again() -> bool:
+	has_not(_install([]), "Updated")
+	eq(_read(".claude/skills/godot-performance/SKILL.md"), "mine")
+	_remove(_game.path_join("addons/gut"))
+	var output := _install([])
+	has(output, "Updated .agents/skills/godot-gut-testing/SKILL.md")
+	check(not DirAccess.dir_exists_absolute(_game.path_join(".agents/skills/godot-gut-testing")), "skill goes away with its addon")
+	has_not(_read("CLAUDE.md"), "addons/gut")
+	return true
+
+
+func test_z3_protocol() -> bool:
+	var server: Dictionary = JSON.parse_string(_read(".mcp.json")).mcpServers["godot-boost"]
+	_client.start(server.command, PackedStringArray(server.args))
+	eq(_client.request("initialize", {"protocolVersion": "2025-06-18"}).result.protocolVersion, "2025-06-18")
+	_client.send_line("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}")
+	_client.send_line("")
+	eq(_client.request("ping").result, {})
+	eq(_client.request("tools/list").result.tools.size(), 7)
+	eq(int(_client.request("nope").error.code), -32601)
+	has(_client.tool("nope"), "Unknown tool")
+	has(_client.tool("scene_tree"), "Missing argument \"path\"")
+	has(_client.tool("read_logs", {"lines": 0}), "Invalid value")
+	return true
+
+
+func test_z4_project_info() -> bool:
+	var info := _client.tool("project_info")
+	for expected in ["Targets Godot 4.6, renderer Forward Plus", "- Bus = res://autoload/bus.gd", "- 2d_physics/layer_1 = world", "Addons: none", "Scripts: 2 GDScript"]:
+		has(info, expected)
+	eq(_client.tool("project_info", {"section": "input"}), "- jump: Space, Left Mouse Button")
+	eq(_client.tool("project_info", {"section": "classes"}), "- Hero extends Node2D (res://scenes/hero.gd)\n    signals: died")
+	return true
+
+
+func test_z5_scene_tree() -> bool:
+	var tree := _client.tool("scene_tree", {"path": "scenes/main.tscn", "properties": true})
+	for expected in [
+		"\nMain (Node2D)\n", "\n  %Hero (Node2D) script=res://scenes/hero.gd groups=players,living things\n",
+		"\n    Timer (Timer)\n", "\n  Prop (instance of res://scenes/prop.tscn)\n", "\nHero/Timer.timeout -> Hero._on_timer_timeout()",
+	]:
+		has(tree, expected)
+	has_not(tree, "\n  Fake")
+	has(_client.tool("scene_tree", {"path": "../x.tscn"}), "outside the project")
+	return true
+
+
+func test_z6_check_scripts() -> bool:
+	has(_client.tool("check_scripts"), "OK: 2 script")
+	_write("fresh.gd", "class_name Fresh\nextends Node\n")
+	_write("user.gd", "extends Node\nvar f: Fresh\n")
+	var output := _client.tool("check_scripts", {"paths": ["user.gd"]})
+	has(output, "re-imported")
+	has(output, "OK: 1 script")
+	_write("user.gd", "extends Node\nfunc _ready() -> void:\n\tnope()\n")
+	has(_client.tool("check_scripts", {"paths": ["res://user.gd"]}), "ERROR res://user.gd:3: Parse Error: Function \"nope()\" not found")
+	has(_client.tool("check_scripts", {"paths": ["missing.gd"]}), "Error:")
+	_write("user.gd", "extends Node\n")
+	return true
+
+
+func test_z7_run_gdscript() -> bool:
+	eq(_client.tool("run_gdscript", {"code": "await get_tree().process_frame\nreturn Bus.total + 1"}), "=> 8")
+	has(_client.tool("run_gdscript", {"code": "var a = 1\nnope()"}), "snippet:2")
+	has(_client.tool("run_gdscript", {"code": "while true:\n\tpass", "seconds": 2}), "Stopped after 2s")
+	has(_client.tool("run_gdscript", {"code": "print(\"a\\u001b\\v\\u0001é\")"}), "é")
+	return true
+
+
+func test_z8_run_project_and_logs() -> bool:
+	var output := _client.tool("run_project", {"seconds": 2})
+	for expected in ["Ran for 2s", "hero ready 7", "WARNING _ready (res://scenes/hero.gd:9): careful"]:
+		has(output, expected)
+	has(_client.tool("read_logs"), "hero ready 7")
+	has(_client.tool("read_logs", {"errors_only": true}), "careful")
+	return true
+
+
+func test_z9_server_exits_and_leaves_no_noise() -> bool:
+	eq(_client.noise, PackedStringArray())
+	var data_dir := _client.tool("run_gdscript", {"code": "print(OS.get_user_data_dir())"})
+	check(_client.stop(), "server exits when its input closes")
+	if data_dir.ends_with("Godot Boost Fixture"):
+		_remove(data_dir)
+	return true
+
+
+# Helpers
+
+
+func check(condition: bool, label: String) -> void:
+	_checks += 1
+	if not condition:
+		_failures += 1
+		print("    FAILED: ", label)
+
+
+func eq(actual: Variant, expected: Variant, label := "") -> void:
+	check(actual == expected, "%s\n      expected: %s\n      actual:   %s" % [label, expected, actual])
+
+
+func has(text: String, part: String) -> void:
+	check(part in text, "missing \"%s\" in:\n%s" % [part, text.left(1500)])
+
+
+func has_not(text: String, part: String) -> void:
+	check(not part in text, "unexpected \"%s\" in:\n%s" % [part, text.left(1500)])
+
+
+func _install(agents: PackedStringArray) -> String:
+	var output := []
+	OS.execute(OS.get_executable_path(), PackedStringArray(["--headless", "--path", _game,
+			"-s", "res://addons/godot_boost/server/install.gd", "--"]) + agents, output, true)
+	return output[0]
+
+
+func _read(path: String) -> String:
+	return FileAccess.get_file_as_string(_game.path_join(path))
+
+
+func _write(path: String, text: String) -> void:
+	DirAccess.make_dir_recursive_absolute(_game.path_join(path).get_base_dir())
+	FileAccess.open(_game.path_join(path), FileAccess.WRITE).store_string(text)
+
+
+func _copy(from: String, to: String) -> void:
+	DirAccess.make_dir_recursive_absolute(to)
+	for file in DirAccess.get_files_at(from):
+		DirAccess.copy_absolute(from.path_join(file), to.path_join(file))
+	for dir in DirAccess.get_directories_at(from):
+		_copy(from.path_join(dir), to.path_join(dir))
+
+
+func _remove(path: String) -> void:
+	var dir := DirAccess.open(path)
+	if dir == null:
+		return
+	dir.include_hidden = true
+	for file in dir.get_files():
+		dir.remove(file)
+	for sub in dir.get_directories():
+		_remove(path.path_join(sub))
+	DirAccess.remove_absolute(path)

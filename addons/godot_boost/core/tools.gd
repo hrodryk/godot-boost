@@ -1,0 +1,320 @@
+extends RefCounted
+## The MCP tools: their definitions and implementations. Results starting with "Error:" are reported as failures.
+
+const Project := preload("project.gd")
+const SceneTreeText := preload("scene_tree.gd")
+const Output := preload("output.gd")
+const Runner := preload("runner.gd")
+const Docs := preload("docs.gd")
+
+const READ_ONLY := {"readOnlyHint": true, "openWorldHint": false}
+const EXECUTES := {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
+
+const DEFINITIONS: Array[Dictionary] = [
+	{
+		"name": "project_info",
+		"description": "Describes this Godot project. 'overview': engine version, autoloads, input actions, layers, addons, scenes. 'input': actions with their bindings. 'classes': every class_name with its base class, file and signals.",
+		"annotations": READ_ONLY,
+		"inputSchema": {"type": "object", "properties": {
+			"section": {"type": "string", "enum": ["overview", "input", "classes"], "default": "overview"},
+			"filter": {"type": "string", "default": "", "description": "Only entries containing this text (input and classes)"},
+		}},
+	},
+	{
+		"name": "search_docs",
+		"description": "Searches the class reference of the exact Godot version this project uses: classes, methods, properties, signals, enums, annotations. Use it before relying on an API from memory. Covers the API only, not the manual's tutorials.",
+		"annotations": READ_ONLY,
+		"inputSchema": {"type": "object", "properties": {
+			"queries": {"type": "array", "items": {"type": "string"}, "default": [], "description": "Names or English keywords, e.g. ['CharacterBody2D.move_and_slide', 'tween parallel']"},
+			"class_name": {"type": "string", "default": "", "description": "Returns a full class overview with all member signatures"},
+			"limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 5, "description": "Results per query"},
+		}},
+	},
+	{
+		"name": "scene_tree",
+		"description": "Shows the node tree of a .tscn file: types, scripts, unique names (%), groups, instanced scenes and signal connections. Reads the saved file, so nodes added by code do not appear.",
+		"annotations": READ_ONLY,
+		"inputSchema": {"type": "object", "required": ["path"], "properties": {
+			"path": {"type": "string", "description": "e.g. res://scenes/player.tscn"},
+			"properties": {"type": "boolean", "default": false, "description": "Include the properties saved on each node"},
+		}},
+	},
+	{
+		"name": "check_scripts",
+		"description": "Compiles GDScript files with Godot and reports errors with file and line. Understands autoloads and class_name, unlike `godot --check-only`. Run it after editing scripts. Autoloads are started during the check.",
+		"annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+		"inputSchema": {"type": "object", "properties": {
+			"paths": {"type": "array", "items": {"type": "string"}, "default": [], "description": "Files or folders. Omit to check the whole project except addons"},
+		}},
+	},
+	{
+		"name": "run_project",
+		"description": "Runs the game, or one scene, for a few seconds and returns its output with runtime errors summarized. Headless by default, so nothing is rendered.",
+		"annotations": EXECUTES,
+		"inputSchema": {"type": "object", "properties": {
+			"scene": {"type": "string", "default": "", "description": "Scene to run instead of the main scene"},
+			"seconds": {"type": "number", "minimum": 1, "maximum": 300, "default": 10},
+			"headless": {"type": "boolean", "default": true, "description": "Set to false to open a window the user can play in"},
+		}},
+	},
+	{
+		"name": "read_logs",
+		"description": "Reads the game's logs: runs the user started from the editor, and the last run_project. Use errors_only to find the last errors.",
+		"annotations": READ_ONLY,
+		"inputSchema": {"type": "object", "properties": {
+			"lines": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100},
+			"errors_only": {"type": "boolean", "default": false},
+			"run": {"type": "integer", "minimum": 0, "default": 0, "description": "0 = latest run, 1 = the one before it"},
+		}},
+	},
+	{
+		"name": "run_gdscript",
+		"description": "Runs GDScript inside the project, headless and with autoloads available. Pass plain statements (await works; `return value` prints the value) or a full script with a run() method. The code runs with full access to files, so avoid changing project data unless asked.",
+		"annotations": EXECUTES,
+		"inputSchema": {"type": "object", "required": ["code"], "properties": {
+			"code": {"type": "string"},
+			"seconds": {"type": "number", "minimum": 1, "maximum": 300, "default": 30, "description": "Time limit"},
+		}},
+	},
+]
+
+var _docs: Docs
+
+
+## Returns {text, is_error}.
+func call_tool(name: String, arguments: Dictionary) -> Dictionary:
+	for definition in DEFINITIONS:
+		if definition.name == name:
+			var args := arguments.duplicate()
+			var problem := _validate(definition.inputSchema, args)
+			var text: String = "Error: " + problem if problem else call("_" + name, args)
+			return {"text": text, "is_error": text.begins_with("Error:")}
+	return {"text": "Error: Unknown tool \"%s\"." % name, "is_error": true}
+
+
+## Fills in defaults and returns a message for the first invalid argument.
+func _validate(schema: Dictionary, args: Dictionary) -> String:
+	for key: String in args:
+		if not schema.properties.has(key):
+			return "Unknown argument \"%s\". Available: %s" % [key, ", ".join(schema.properties.keys())]
+	for key: String in schema.properties:
+		var rule: Dictionary = schema.properties[key]
+		if args.get(key) == null:
+			if key in schema.get("required", []):
+				return "Missing argument \"%s\"." % key
+			args[key] = rule.default
+			continue
+		var value: Variant = args[key]
+		var valid := true
+		match rule.type:
+			"string":
+				valid = value is String and (not rule.has("enum") or value in rule.enum)
+			"boolean":
+				valid = value is bool
+			"array":
+				valid = value is Array and value.all(func(item: Variant) -> bool: return item is String)
+			"number", "integer":
+				valid = (value is float or value is int) and value >= rule.get("minimum", -INF) and value <= rule.get("maximum", INF)
+				if valid and rule.type == "integer":
+					args[key] = int(value)
+		if not valid:
+			return "Invalid value for \"%s\". Expected %s" % [key, JSON.stringify(rule)]
+	return ""
+
+
+func _project_info(args: Dictionary) -> String:
+	var info := Project.load_info()
+	var filter: String = args.filter
+	if args.section == "input":
+		var actions := PackedStringArray()
+		for input: Dictionary in info.inputs:
+			if filter.is_empty() or input.action.containsn(filter):
+				actions.append("- %s: %s" % [input.action, ", ".join(input.events) if input.events else "(no events)"])
+		return "\n".join(actions) if actions else "No matching custom input actions. The built-in ui_* actions are always available."
+	if args.section == "classes":
+		var found := PackedStringArray()
+		for c in Project.list_classes(true):
+			if filter.is_empty() or ("%s %s %s" % [c.name, c.extends, c.path]).containsn(filter):
+				var line := "- %s extends %s (%s)" % [c.name, c.extends, c.path]
+				found.append(line + ("\n    signals: " + "; ".join(c.signals) if c.signals else ""))
+		if found.size() > 150:
+			found = found.slice(0, 150) + PackedStringArray(["… and %d more. Use filter to narrow the list." % (found.size() - 150)])
+		return "\n".join(found) if found else "No matching classes."
+
+	var engine: String = Engine.get_version_info().string
+	if not engine.begins_with(info.version):
+		engine += " WARNING: the project targets " + info.version
+	var autoloads: Array = info.autoloads.map(func(a: Dictionary) -> String:
+		return "%s = %s%s" % [a.name, a.path, "" if a.singleton else " (no global name)"])
+	var addons: Array = info.addons.map(func(a: Dictionary) -> String:
+		return "%s %s in addons/%s%s" % [a.name, a.version, a.dir, "" if a.enabled else " (not enabled)"])
+	var layers: Array = info.layers.map(func(l: Dictionary) -> String: return "%s = %s" % [l.key, l.name])
+	var actions: Array = info.inputs.map(func(i: Dictionary) -> String: return i.action)
+	var scenes := Project.list_files(["tscn"])
+	return "\n".join([
+		"Project: %s (%s)" % [info.name, ProjectSettings.globalize_path("res://")],
+		"Targets Godot %s, renderer %s, 3D physics %s" % [info.version, info.renderer, info.physics_3d],
+		"Running Godot: %s (%s)" % [engine, OS.get_executable_path()],
+		"Main scene: %s" % (info.main_scene if info.main_scene else "not set"),
+		"Scripts: %d GDScript, %d C#" % [Project.list_files(["gd"]).size(), Project.list_files(["cs"]).size()],
+		"Autoloads:" + _bullets(autoloads),
+		"Input actions: " + (", ".join(actions) if actions else "none"),
+		"Layer names:" + _bullets(layers),
+		"Addons:" + _bullets(addons),
+		"Scenes (%d):" % scenes.size() + _bullets(Array(scenes.slice(0, 100))),
+	])
+
+
+func _bullets(items: Array) -> String:
+	return "\n- " + "\n- ".join(items) if items else " none"
+
+
+func _search_docs(args: Dictionary) -> String:
+	if args.queries.is_empty() and args.class_name.is_empty():
+		return "Error: Provide queries or class_name."
+	if _docs == null:
+		var docs := Docs.new()
+		var problem := docs.load_reference()
+		if problem:
+			return "Error: " + problem
+		_docs = docs
+	var parts := PackedStringArray(["Godot %s class reference" % Engine.get_version_info().string])
+	if args.class_name:
+		parts.append(_docs.describe_class(args.class_name))
+	for query: String in args.queries.slice(0, 5):
+		parts.append("## %s\n\n%s" % [query, _docs.search(query, args.limit)])
+	return "\n\n".join(parts)
+
+
+func _scene_tree(args: Dictionary) -> String:
+	var path := Project.to_res(args.path)
+	if path.is_empty():
+		return "Error: Path is outside the project: " + args.path
+	if not FileAccess.file_exists(path):
+		return "Error: Scene not found: " + args.path
+	return SceneTreeText.describe(path, args.properties)
+
+
+func _check_scripts(args: Dictionary) -> String:
+	var scripts := PackedStringArray()
+	for requested: String in args.paths:
+		var path := Project.to_res(requested)
+		if path.is_empty():
+			return "Error: Path is outside the project: " + requested
+		if DirAccess.dir_exists_absolute(path):
+			scripts.append_array(Project.list_files(["gd"], true, path))
+		elif FileAccess.file_exists(path) and path.get_extension() == "gd":
+			scripts.append(path)
+		else:
+			return "Error: Not a GDScript file or folder: " + requested
+	if args.paths.is_empty():
+		scripts = Project.list_files(["gd"])
+	if scripts.is_empty():
+		return "No scripts to check."
+
+	var note := Runner.ensure_class_cache()
+	var list := Runner.work_dir().path_join("scripts.txt")
+	_write(list, "\n".join(scripts))
+	var result := Runner.run_helper("check.gd", [list], 180)
+	if not "GODOT_BOOST_CHECK_DONE" in result.output:
+		return "Error: %sThe check did not finish%s. Output:\n%s" % [note, " (timed out)" if result.timed_out else "", Output.tail(result.output, 40)]
+	# Godot repeats each failure as a generic "Failed to load script".
+	var issues := Output.parse_issues(result.output).filter(
+			func(i: Dictionary) -> bool: return not i.message.begins_with("Failed to load script"))
+	if issues.is_empty():
+		return "%sOK: %d script(s) compile without errors." % [note, scripts.size()]
+	return "%sChecked %d script(s), %d issue(s):\n%s" % [note, scripts.size(), issues.size(), Output.format_issues(issues)]
+
+
+func _run_project(args: Dictionary) -> String:
+	var seconds: float = args.seconds
+	var command := Runner.project_args()
+	if not args.headless:
+		command.remove_at(0)
+	if args.scene:
+		var scene := Project.to_res(args.scene)
+		if scene.is_empty() or not FileAccess.file_exists(scene):
+			return "Error: Scene not found: " + args.scene
+		command.append(scene)
+	elif Project.load_info().main_scene.is_empty():
+		return "Error: The project has no main scene. Pass a scene path."
+	# A frame limit far above the time limit, so the game still ends if this server is killed first.
+	command.append_array(["--quit-after", str(int(seconds * 1000))])
+
+	var note := Runner.ensure_class_cache()
+	var result := Runner.run(command, seconds, "run.log")
+	var status := "The game ended with exit code %d." % result.exit_code
+	if result.timed_out:
+		status = "Ran for %ds and was stopped." % seconds
+	elif result.exit_code == 0:
+		status = "The game quit by itself with exit code 0."
+	var issues := Output.parse_issues(result.output)
+	return "%s%s\n\n%s\n\nOutput:\n%s" % [
+		note, status,
+		"%d distinct issue(s):\n%s" % [issues.size(), Output.format_issues(issues)] if issues else "No errors or warnings.",
+		Output.tail(result.output, 60, 8_000),
+	]
+
+
+func _read_logs(args: Dictionary) -> String:
+	var logs: Array[Dictionary] = []
+	var dir := OS.get_user_data_dir().path_join("logs")
+	for file in DirAccess.get_files_at(dir):
+		if file.get_extension() == "log":
+			logs.append({"path": dir.path_join(file), "source": "started by the user"})
+	var last_run := Runner.work_dir().path_join("run.log")
+	if FileAccess.file_exists(last_run):
+		logs.append({"path": last_run, "source": "started by run_project"})
+	logs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return FileAccess.get_modified_time(a.path) > FileAccess.get_modified_time(b.path))
+	if args.run >= logs.size():
+		return "No such log (%d available, in %s). Run the game first; file logging may also be disabled." % [logs.size(), dir]
+
+	var path: String = logs[args.run].path
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return "Error: Could not open " + path
+	file.seek(maxi(file.get_length() - 2_000_000, 0))
+	var text := file.get_buffer(2_000_000).get_string_from_utf8()
+	var time := Time.get_datetime_string_from_unix_time(FileAccess.get_modified_time(path), true)
+	var header := "%s (%s, %s UTC, run %d of %d, 0 = latest)\n" % [path, logs[args.run].source, time, args.run, logs.size()]
+	if args.errors_only:
+		var issues := Output.parse_issues(text)
+		return header + (Output.format_issues(issues) if issues else "No errors or warnings.")
+	return header + Output.tail(text, args.lines)
+
+
+func _run_gdscript(args: Dictionary) -> String:
+	var note := Runner.ensure_class_cache()
+	var wrapped := wrap_snippet(args.code)
+	var path := Runner.work_dir().path_join("snippet.gd")
+	_write(path, wrapped.source)
+	var result := Runner.run_helper("run.gd", [path], args.seconds)
+	DirAccess.remove_absolute(path)
+
+	var lines := PackedStringArray()
+	for line in Output.strip_ansi(result.output).split("\n"):
+		if line != "GODOT_BOOST_RUN_DONE" and not "godot_boost/server/run.gd" in line:
+			lines.append(line)
+	var output := "\n".join(lines).strip_edges()
+	# Points errors at the lines the agent wrote, not at the wrapped file.
+	for m in RegEx.create_from_string("[^\\s(]*snippet\\.gd:(\\d+)").search_all(output):
+		output = output.replace(m.get_string(), "snippet:%d" % maxi(1, m.get_string(1).to_int() - wrapped.offset))
+	if result.timed_out:
+		output = "Stopped after %ds.\n%s" % [args.seconds, output]
+	return note + (Output.tail(output, 200) if output else "(no output)")
+
+
+## Wraps loose statements in a run() method. The offset is how many lines were added above them.
+static func wrap_snippet(code: String) -> Dictionary:
+	if RegEx.create_from_string("(?m)^(?:static )?func run\\s*\\(").search(code):
+		return {"source": code, "offset": 0}
+	# GDScript rejects mixed indentation, so follow the style the snippet already uses.
+	var indent := "    " if RegEx.create_from_string("(?m)^ +\\S").search(code) else "\t"
+	return {"source": "extends Node\nfunc run():\n%s\n%spass\n" % [code.replace("\r", "").indent(indent), indent], "offset": 2}
+
+
+func _write(path: String, text: String) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()

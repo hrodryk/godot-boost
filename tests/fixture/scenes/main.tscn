@@ -1,0 +1,22 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scenes/hero.gd" id="1_hero"]
+[ext_resource type="PackedScene" path="res://scenes/prop.tscn" id="2_prop"]
+
+[node name="Main" type="Node2D"]
+
+[node name="Hero" type="Node2D" parent="." groups=["players", "living things"]]
+unique_name_in_owner = true
+position = Vector2(4, 8)
+script = ExtResource("1_hero")
+
+[node name="Timer" type="Timer" parent="Hero"]
+wait_time = 0.1
+
+[node name="Label" type="Label" parent="Hero"]
+text = "[node name=\"Fake\"]
+second line = yes"
+
+[node name="Prop" parent="." instance=ExtResource("2_prop")]
+
+[connection signal="timeout" from="Hero/Timer" to="Hero" method="_on_timer_timeout"]

@@ -1,0 +1,6 @@
+* text=auto eol=lf
+
+# The Asset Library downloads the repository archive. Only the addon belongs in it.
+/** export-ignore
+/addons !export-ignore
+/addons/** !export-ignore

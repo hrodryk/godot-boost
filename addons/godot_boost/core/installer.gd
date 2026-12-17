@@ -1,0 +1,214 @@
+extends RefCounted
+## Writes guidelines, skills and the MCP configuration for the chosen agents.
+
+const Project := preload("project.gd")
+const MANIFEST := "res://.godot-boost.json"
+const TAG_OPEN := "<godot-boost-guidelines>"
+const TAG_CLOSE := "</godot-boost-guidelines>"
+
+## `detect` lists files that suggest the agent is already used in the project.
+const AGENTS: Dictionary[String, Dictionary] = {
+	"claude": {"label": "Claude Code", "detect": [".claude", "CLAUDE.md", ".mcp.json"], "guidelines": "CLAUDE.md", "skills": ".claude/skills", "mcp": ".mcp.json"},
+	"cursor": {"label": "Cursor", "detect": [".cursor"], "guidelines": "AGENTS.md", "skills": ".agents/skills", "mcp": ".cursor/mcp.json"},
+	"codex": {"label": "Codex", "detect": [".codex"], "guidelines": "AGENTS.md", "skills": ".agents/skills", "mcp": ".codex/config.toml"},
+}
+
+var written := PackedStringArray()
+var warnings := PackedStringArray()
+var _dry_run := false
+
+
+static func detect_agents() -> PackedStringArray:
+	var found := PackedStringArray()
+	for agent in AGENTS:
+		for path: String in AGENTS[agent].detect:
+			if _exists("res://" + path) and not agent in found:
+				found.append(agent)
+	return found
+
+
+## Agents chosen in the last install. Empty when Godot Boost is not installed.
+static func installed_agents() -> PackedStringArray:
+	return PackedStringArray(_read_manifest().get("agents", []))
+
+
+## Whether installing again would change something, for example after a Godot or addon upgrade.
+static func is_outdated() -> bool:
+	var check := new()
+	check.install(installed_agents(), true)
+	return not check.written.is_empty()
+
+
+func install(agents: PackedStringArray, dry_run := false) -> void:
+	_dry_run = dry_run
+	written.clear()
+	warnings.clear()
+	var info := Project.load_info()
+	var guidelines := compose_guidelines(info)
+	var skills := select_skills(info.addons)
+	var owned := PackedStringArray(_read_manifest().get("skills", []))
+	var installed := PackedStringArray()
+	var done := {}
+	for id in agents:
+		var agent: Dictionary = AGENTS[id]
+		if not done.has(agent.guidelines):
+			_edit(agent.guidelines, merge_block.bind(guidelines))
+		_edit(agent.mcp, (merge_toml if agent.mcp.ends_with(".toml") else merge_json).bind(server_command()))
+		if not done.has(agent.skills):
+			installed.append_array(_install_skills(agent.skills, skills, owned))
+		done[agent.guidelines] = true
+		done[agent.skills] = true
+	var manifest := JSON.stringify({"agents": agents, "skills": installed}, "  ") + "\n"
+	_edit(MANIFEST.trim_prefix("res://"), func(_old: String) -> String: return manifest)
+
+
+## Command that starts the MCP server with the Godot that is running now.
+static func server_command() -> Dictionary:
+	var godot := OS.get_executable_path()
+	# On Windows, the regular executable is not attached to a console. The one beside it is.
+	var console := godot.get_basename() + "_console.exe"
+	if OS.get_name() == "Windows" and FileAccess.file_exists(console):
+		godot = console
+	var root := ProjectSettings.globalize_path("res://")
+	return {"command": godot, "args": ["--headless", "--no-header", "--path", root, "--log-file",
+			root.path_join(".godot/godot_boost/server.log"), "-s", Project.ADDON_DIR + "/server/server.gd"]}
+
+
+## Core rules plus one file per engine minor version up to the project's.
+static func compose_guidelines(info: Dictionary) -> String:
+	var dir := Project.ADDON_DIR.path_join("guidelines")
+	var parts := PackedStringArray()
+	var files := ["core.md", "gdscript.md"]
+	for minor in range(str(info.version).get_slice(".", 1).to_int(), -1, -1):
+		files.append("4.%d.md" % minor)
+	for file: String in files:
+		if FileAccess.file_exists(dir.path_join(file)):
+			parts.append(FileAccess.get_file_as_string(dir.path_join(file)).strip_edges())
+	if not info.addons.is_empty():
+		var lines := PackedStringArray(["## Installed addons", "", "Prefer these over writing your own equivalent. Read their source for the API, and do not edit them.", ""])
+		for a: Dictionary in info.addons:
+			lines.append("- %s %s (`addons/%s`)" % [a.name, a.version, a.dir])
+		parts.append("\n".join(lines))
+	return "\n\n".join(parts).replace("{{version}}", info.version)
+
+
+## Skills with `requires-addon` in their frontmatter are only installed next to that addon.
+static func select_skills(addons: Array) -> PackedStringArray:
+	var dir := Project.ADDON_DIR.path_join("skills")
+	var regex := RegEx.create_from_string("(?m)^\\s*requires-addon:\\s*(\\S+)")
+	var selected := PackedStringArray()
+	for skill in DirAccess.get_directories_at(dir):
+		var required := regex.search(FileAccess.get_file_as_string(dir.path_join(skill).path_join("SKILL.md")))
+		if required == null or addons.any(func(a: Dictionary) -> bool: return a.dir.to_lower() == required.get_string(1)):
+			selected.append(skill)
+	return selected
+
+
+# Merging. These return the new text, or an explanation starting with "Error:".
+
+
+## Replaces only our tagged block, keeping everything the user wrote.
+static func merge_block(existing: String, content: String) -> String:
+	var block := "%s\n%s\n%s" % [TAG_OPEN, content, TAG_CLOSE]
+	var start := existing.find(TAG_OPEN)
+	var end := existing.find(TAG_CLOSE)
+	if start != -1 and end > start:
+		return existing.left(start) + block + existing.substr(end + TAG_CLOSE.length())
+	if start != -1 or end != -1:
+		return "Error: it has an incomplete %s block. Remove it and try again" % TAG_OPEN
+	if existing.strip_edges().is_empty():
+		return block + "\n"
+	return "%s\n\n%s\n" % [existing.strip_edges(false, true), block]
+
+
+static func merge_json(existing: String, server: Dictionary) -> String:
+	var json := JSON.new()
+	json.data = {}
+	if not existing.strip_edges().is_empty():
+		if json.parse(existing) != OK or not json.data is Dictionary or not json.data.get("mcpServers", {}) is Dictionary:
+			return "Error: it is not a valid JSON configuration"
+	var config: Dictionary = _restore_integers(json.data)
+	var servers: Dictionary = config.get_or_add("mcpServers", {})
+	if servers.get("godot-boost") == server:
+		return existing
+	servers["godot-boost"] = server
+	var indent := RegEx.create_from_string("(?m)^([ \\t]+)\"").search(existing)
+	return JSON.stringify(config, indent.get_string(1) if indent else "  ", false) + "\n"
+
+
+static func merge_toml(existing: String, server: Dictionary) -> String:
+	# JSON strings and string arrays are also valid TOML.
+	var table := "[mcp_servers.godot-boost]\ncommand = %s\nargs = %s\n" % [JSON.stringify(server.command), JSON.stringify(server.args)]
+	var current := RegEx.create_from_string("(?m)^\\[mcp_servers\\.godot-boost\\][^\\n]*\\n(?:(?!\\s*\\[)[^\\n]*(?:\\n|$))*").search(existing)
+	if current:
+		return (existing.left(current.get_start()) + table + existing.substr(current.get_end())).strip_edges(false, true) + "\n"
+	return table if existing.strip_edges().is_empty() else "%s\n\n%s" % [existing.strip_edges(false, true), table]
+
+
+## Godot reads every JSON number as a float and would write 30 back as 30.0.
+static func _restore_integers(value: Variant) -> Variant:
+	if value is float and value == floorf(value) and absf(value) < 1e15:
+		return int(value)
+	if value is Array:
+		return value.map(_restore_integers)
+	if value is Dictionary:
+		var out := {}
+		for key: Variant in value:
+			out[key] = _restore_integers(value[key])
+		return out
+	return value
+
+
+# Files
+
+
+static func _read_manifest() -> Dictionary:
+	if not FileAccess.file_exists(MANIFEST):
+		return {}
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(MANIFEST))
+	return data if data is Dictionary else {}
+
+
+static func _exists(path: String) -> bool:
+	return FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path)
+
+
+func _edit(path: String, change: Callable) -> void:
+	var file_path := "res://" + path
+	var existing := FileAccess.get_file_as_string(file_path) if FileAccess.file_exists(file_path) else ""
+	var next: String = change.call(existing)
+	if next.begins_with("Error: "):
+		warnings.append("Skipped %s: %s." % [path, next.trim_prefix("Error: ")])
+	elif next != existing:
+		_store(path, next)
+
+
+func _store(path: String, text: String) -> void:
+	if not _dry_run:
+		DirAccess.make_dir_recursive_absolute("res://".path_join(path.get_base_dir()))
+		var file := FileAccess.open("res://" + path, FileAccess.WRITE)
+		if file == null:
+			warnings.append("Could not write %s: %s." % [path, error_string(FileAccess.get_open_error())])
+			return
+		file.store_string(text)
+	written.append(path)
+
+
+## `owned` has the skill files written by earlier installs. Any other file belongs to the user.
+func _install_skills(base: String, skills: PackedStringArray, owned: PackedStringArray) -> PackedStringArray:
+	var installed := PackedStringArray()
+	for path in owned:
+		if path.begins_with(base + "/") and not path.get_base_dir().get_file() in skills and _exists("res://" + path):
+			if not _dry_run:
+				DirAccess.remove_absolute("res://" + path)
+				DirAccess.remove_absolute("res://" + path.get_base_dir())
+			written.append(path)
+	for skill in skills:
+		var path := base.path_join(skill).path_join("SKILL.md")
+		if _exists("res://" + path) and not path in owned:
+			warnings.append("Skipped %s: a skill with this name already exists." % path.get_base_dir())
+			continue
+		installed.append(path)
+		var content := FileAccess.get_file_as_string(Project.ADDON_DIR.path_join("skills").path_join(skill).path_join("SKILL.md"))
+		_edit(path, func(_old: String) -> String: return content)
+	return installed

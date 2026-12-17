@@ -1,0 +1,11 @@
+; Development project for the Godot Boost addon.
+config_version=5
+
+[application]
+
+config/name="Godot Boost Development"
+config/features=PackedStringArray("4.6")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/godot_boost/plugin.cfg")

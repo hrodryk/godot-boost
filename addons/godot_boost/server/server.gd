@@ -12,15 +12,32 @@ var _control_regex := RegEx.create_from_string("[\\x00-\\x08\\x0B-\\x1F]")
 ## Runs here and not in _initialize(), because Godot starts the project's autoloads in between.
 ## Their prints would corrupt the protocol, and the game's code should not run in the server.
 func _init() -> void:
-	# A closed input reads as endless empty lines, and a blank line reads as a single one.
-	var empty_reads := 0
-	while empty_reads < 100:
-		var line := OS.read_string_from_stdin(64 * 1024 * 1024).strip_edges()
-		empty_reads = empty_reads + 1 if line.is_empty() else 0
-		if line:
-			_handle(line)
+	var line := PackedByteArray()
+	# Windows only reports the end of input on a pipe. Anything else would be read forever.
+	var readable := OS.get_name() != "Windows" or OS.get_stdin_type() == OS.STD_HANDLE_PIPE
+	if not readable:
+		printerr("Godot Boost: the MCP server reads its messages from a pipe.")
+	while readable:
+		# One byte at a time is the only read that behaves the same everywhere. A larger one waits
+		# for a full buffer on macOS and Linux, and on Windows does not say how much it got.
+		# read_string_from_stdin() returns one line on the former, but whatever is waiting on Windows.
+		var byte := OS.read_buffer_from_stdin(1)
+		if byte.is_empty():
+			break
+		if byte[0] != 10:
+			line.append_array(byte)
+			continue
+		_handle_line(line)
+		line.clear()
+	_handle_line(line)
 	# quit() would still start the autoloads first.
 	OS.kill(OS.get_process_id())
+
+
+func _handle_line(bytes: PackedByteArray) -> void:
+	var line := bytes.get_string_from_utf8().strip_edges()
+	if line:
+		_handle(line)
 
 
 func _handle(line: String) -> void:

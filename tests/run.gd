@@ -175,6 +175,17 @@ func test_z3_protocol() -> bool:
 	_client.send_line("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}")
 	_client.send_line("")
 	eq(_client.request("ping").result, {})
+	# Messages do not arrive one per read: several can be waiting, and one can come in pieces.
+	_client.send_raw(_ping(101) + "\n" + _ping(102) + "\r\n")
+	eq(_client.reply_id(), 101)
+	eq(_client.reply_id(), 102)
+	var split := _ping(103)
+	_client.send_raw(split.left(20))
+	OS.delay_msec(500)
+	_client.send_raw(split.substr(20) + "\n")
+	eq(_client.reply_id(), 103)
+	# Multibyte characters arrive whole.
+	has(_client.tool("é✓"), "Unknown tool \"é✓\"")
 	eq(_client.request("tools/list").result.tools.size(), 7)
 	eq(int(_client.request("nope").error.code), -32601)
 	has(_client.tool("nope"), "Unknown tool")
@@ -246,6 +257,9 @@ func test_z9_server_exits_and_leaves_no_noise() -> bool:
 
 # Helpers
 
+
+func _ping(id: int) -> String:
+	return JSON.stringify({"jsonrpc": "2.0", "id": id, "method": "ping"})
 
 func check(condition: bool, label: String) -> void:
 	_checks += 1

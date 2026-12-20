@@ -6,6 +6,9 @@ const SceneTreeText := preload("scene_tree.gd")
 const Output := preload("output.gd")
 const Runner := preload("runner.gd")
 const Docs := preload("docs.gd")
+const Rules := preload("rules.gd")
+const Installer := preload("installer.gd")
+const RULE_TOOLS: PackedStringArray = ["get_rules", "record_rule"]
 
 const READ_ONLY := {"readOnlyHint": true, "openWorldHint": false}
 const EXECUTES := {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
@@ -76,14 +79,38 @@ const DEFINITIONS: Array[Dictionary] = [
 			"seconds": {"type": "number", "minimum": 1, "maximum": 300, "default": 30, "description": "Time limit"},
 		}},
 	},
+	{
+		"name": "get_rules",
+		"description": "Returns this project's own rules for the given files, from .ai/rules. Call it before editing files and follow the result. Without paths, lists every rule.",
+		"annotations": READ_ONLY,
+		"inputSchema": {"type": "object", "properties": {
+			"paths": {"type": "array", "items": {"type": "string"}, "default": [], "description": "Files you are about to edit, e.g. ['scenes/player/player.gd']"},
+		}},
+	},
+	{
+		"name": "record_rule",
+		"description": "Records a lasting convention of this project in .ai/rules, so future sessions follow it. Use it when the user corrects you or states how things are done here. Not for one-off requests or secrets.",
+		"annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+		"inputSchema": {"type": "object", "required": ["glob", "title", "note"], "properties": {
+			"glob": {"type": "string", "description": "Files the rule covers, relative to the project: * within a folder, ** across folders. E.g. scenes/enemies/**/*.gd"},
+			"title": {"type": "string", "description": "Short name. Reusing a title adds the note to that rule"},
+			"note": {"type": "string", "description": "The rule, in one or two sentences"},
+		}},
+	},
 ]
 
 var _docs: Docs
 
 
+## The tools to offer. The rule tools are left out when the user turned project rules off.
+static func definitions() -> Array[Dictionary]:
+	var rules := Installer.rules_enabled()
+	return DEFINITIONS.filter(func(d: Dictionary) -> bool: return rules or not d.name in RULE_TOOLS)
+
+
 ## Returns {text, is_error}.
 func call_tool(name: String, arguments: Dictionary) -> Dictionary:
-	for definition in DEFINITIONS:
+	for definition in definitions():
 		if definition.name == name:
 			var args := arguments.duplicate()
 			var problem := _validate(definition.inputSchema, args)
@@ -303,6 +330,35 @@ func _run_gdscript(args: Dictionary) -> String:
 	if result.timed_out:
 		output = "Stopped after %ds.\n%s" % [args.seconds, output]
 	return note + (Output.tail(output, 200) if output else "(no output)")
+
+
+func _get_rules(args: Dictionary) -> String:
+	if args.paths.is_empty():
+		var all := Rules.summary()
+		return "Project rules (.ai/rules):\n" + "\n".join(all) if all else "No project rules have been recorded yet."
+	var paths := PackedStringArray()
+	for requested: String in args.paths:
+		var path := Project.to_res(requested)
+		if path.is_empty():
+			return "Error: Path is outside the project: " + requested
+		paths.append(path.trim_prefix("res://"))
+	var found := Rules.for_paths(paths)
+	return found if found else "No project rules apply to these files."
+
+
+func _record_rule(args: Dictionary) -> String:
+	var result := Rules.record(args.glob, args.title, args.note)
+	if result.begins_with("Error:"):
+		return result
+	# Lists the new rule in the guidelines too, so the next session knows about it from the start.
+	var agents := Installer.installed_agents()
+	if not agents.is_empty():
+		var installer := Installer.new()
+		installer.install(agents, true)
+		var guidelines := Array(installer.written).filter(func(p: String) -> bool: return p.ends_with(".md") and not p.contains("/"))
+		if not guidelines.is_empty():
+			result += " Also listed in " + ", ".join(guidelines) + "."
+	return result
 
 
 ## Wraps loose statements in a run() method. The offset is how many lines were added above them.

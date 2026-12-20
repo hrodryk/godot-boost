@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Project rules: agents record the project's conventions in `.ai/rules` with the new `record_rule` tool, and read them with `get_rules` before editing files. The rules are listed in the guidelines, and can be turned off in the dialog.
+- New skill, `godot-infer-conventions`, which proposes rules from the existing code.
+
 ## 0.1.1 - 2026-12-19
 
 - Name the copyright holder in the license.

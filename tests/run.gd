@@ -7,6 +7,7 @@ const Output := preload("res://addons/godot_boost/core/output.gd")
 const Project := preload("res://addons/godot_boost/core/project.gd")
 const Tools := preload("res://addons/godot_boost/core/tools.gd")
 const Docs := preload("res://addons/godot_boost/core/docs.gd")
+const Rules := preload("res://addons/godot_boost/core/rules.gd")
 const McpClient := preload("mcp_client.gd")
 
 var _failures := 0
@@ -69,6 +70,32 @@ func test_guideline_merging() -> bool:
 	var first := Installer.merge_block("# Mine\n", "v1")
 	eq(Installer.merge_block(first + "\nAfter\n", "v2"), "# Mine\n\n<godot-boost-guidelines>\nv2\n</godot-boost-guidelines>\n\nAfter\n")
 	has(Installer.merge_block("<godot-boost-guidelines>\nno end", "x"), "Error:")
+	return true
+
+
+func test_rule_globs() -> bool:
+	var cases := [
+		["scenes/*.gd", "scenes/a.gd", true], ["scenes/*.gd", "scenes/x/a.gd", false],
+		["scenes/**/*.gd", "scenes/a.gd", true], ["scenes/**/*.gd", "scenes/x/y/a.gd", true],
+		["scenes/**", "scenes/x/a.tscn", true], ["**/*.tscn", "a.tscn", true], ["*.gd", "x/a.gd", false],
+		["ui/*.{gd,tscn}", "ui/a.tscn", true], ["ui/*.{gd,tscn}", "ui/a.tres", false],
+		["a?.gd", "ab.gd", true], ["a.gd", "axgd", false], ["res://x/*.gd", "x/a.gd", false],
+	]
+	for c: Array in cases:
+		eq(Rules.matches(c[0], c[1]), c[2], "%s ~ %s" % [c[0], c[1]])
+	eq(Rules.slug("Enemy scripts: hit/damage!"), "enemy-scripts-hit-damage")
+	return true
+
+
+func test_rule_files_written_by_hand() -> bool:
+	var rule := Rules._parse("ui.md", "---\r\npaths: [\"ui/**\", 'hud/*.gd']\r\nowner: me\r\n---\r\n\r\n# User interface\r\n\r\n- Use themes.\r\n")
+	eq(rule.paths, PackedStringArray(["ui/**", "hud/*.gd"]))
+	eq(rule.title, "User interface")
+	has(rule.body, "- Use themes.")
+	var listed := Rules._parse("x.md", "---\npaths:\n  - \"a/*.gd\"\n  - b/**\ntags: [x]\n---\nNo heading\n")
+	eq(listed.paths, PackedStringArray(["a/*.gd", "b/**"]))
+	eq(listed.title, "x")
+	eq(Rules._parse("y.md", "# Only a heading\n").paths, PackedStringArray())
 	return true
 
 
@@ -186,7 +213,7 @@ func test_z3_protocol() -> bool:
 	eq(_client.reply_id(), 103)
 	# Multibyte characters arrive whole.
 	has(_client.tool("é✓"), "Unknown tool \"é✓\"")
-	eq(_client.request("tools/list").result.tools.size(), 7)
+	eq(_client.request("tools/list").result.tools.size(), 9)
 	eq(int(_client.request("nope").error.code), -32601)
 	has(_client.tool("nope"), "Unknown tool")
 	has(_client.tool("scene_tree"), "Missing argument \"path\"")
@@ -243,6 +270,42 @@ func test_z8_run_project_and_logs() -> bool:
 		has(output, expected)
 	has(_client.tool("read_logs"), "hero ready 7")
 	has(_client.tool("read_logs", {"errors_only": true}), "careful")
+	return true
+
+
+func test_z8b_project_rules() -> bool:
+	has(_read("CLAUDE.md"), "No rules have been recorded yet.")
+	eq(_client.tool("get_rules", {"paths": ["scenes/hero.gd"]}), "No project rules apply to these files.")
+	var recorded := _client.tool("record_rule", {"glob": "scenes/**/*.gd", "title": "Scene scripts", "note": "Emit signals through Bus.\nNever call get_parent()."})
+	eq(recorded, "Recorded in .ai/rules/scene-scripts.md, for scenes/**/*.gd. Also listed in CLAUDE.md, AGENTS.md.")
+	_client.tool("record_rule", {"glob": "scenes/*.tscn", "title": "Scene scripts", "note": "Keep one root script."})
+	eq(_read(".ai/rules/scene-scripts.md"), "---\npaths:\n  - \"scenes/**/*.gd\"\n  - \"scenes/*.tscn\"\n---\n\n# Scene scripts\n\n- Emit signals through Bus.\n  Never call get_parent().\n- Keep one root script.\n")
+	has(_read(".ai/rules/index.md"), "| `scenes/**/*.gd`, `scenes/*.tscn` | [Scene scripts](scene-scripts.md) |")
+	has(_read("CLAUDE.md"), "- `scenes/**/*.gd`, `scenes/*.tscn`: Scene scripts (`.ai/rules/scene-scripts.md`)")
+	var found := _client.tool("get_rules", {"paths": ["res://scenes/hero.gd", "autoload/bus.gd"]})
+	has(found, "## Scene scripts (.ai/rules/scene-scripts.md)\nApplies to: scenes/hero.gd\n")
+	has(found, "Never call get_parent().")
+	has(_client.tool("get_rules"), "Scene scripts")
+	# A rule written by hand is picked up too.
+	_write(".ai/rules/naming.md", "---\npaths: [\"autoload/*.gd\"]\n---\n# Naming\n\n- Autoloads are nouns.\n")
+	has(_client.tool("get_rules", {"paths": ["autoload/bus.gd"]}), "Autoloads are nouns.")
+	for bad: Dictionary in [{"glob": "../x", "title": "t", "note": "n"}, {"glob": "/etc/*", "title": "t", "note": "n"}, {"glob": "a", "title": " ", "note": "n"}]:
+		has(_client.tool("record_rule", bad), "Error:")
+	has(_client.tool("get_rules", {"paths": ["../x.gd"]}), "outside the project")
+	return true
+
+
+func test_z8c_rules_can_be_turned_off() -> bool:
+	var output := _install(["--no-rules"])
+	has(output, "Updated .claude/skills/godot-infer-conventions/SKILL.md")
+	has_not(_read("CLAUDE.md"), "## Project rules")
+	check(not FileAccess.file_exists(_game.path_join(".claude/skills/godot-infer-conventions/SKILL.md")), "rules skill removed")
+	check(FileAccess.file_exists(_game.path_join(".ai/rules/scene-scripts.md")), "recorded rules are kept")
+	eq(_client.request("tools/list").result.tools.size(), 7)
+	has(_client.tool("record_rule", {"glob": "a", "title": "t", "note": "n"}), "Unknown tool")
+	_install(["--rules"])
+	has(_read("CLAUDE.md"), "Scene scripts (`.ai/rules/scene-scripts.md`)")
+	eq(_client.request("tools/list").result.tools.size(), 9)
 	return true
 
 

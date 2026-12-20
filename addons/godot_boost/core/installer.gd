@@ -2,6 +2,7 @@ extends RefCounted
 ## Writes guidelines, skills and the MCP configuration for the chosen agents.
 
 const Project := preload("project.gd")
+const Rules := preload("rules.gd")
 const MANIFEST := "res://.godot-boost.json"
 const TAG_OPEN := "<godot-boost-guidelines>"
 const TAG_CLOSE := "</godot-boost-guidelines>"
@@ -32,20 +33,25 @@ static func installed_agents() -> PackedStringArray:
 	return PackedStringArray(_read_manifest().get("agents", []))
 
 
+## Whether project rules are on. They are unless the user turned them off.
+static func rules_enabled() -> bool:
+	return _read_manifest().get("rules", true)
+
+
 ## Whether installing again would change something, for example after a Godot or addon upgrade.
 static func is_outdated() -> bool:
 	var check := new()
-	check.install(installed_agents(), true)
+	check.install(installed_agents(), rules_enabled(), true)
 	return not check.written.is_empty()
 
 
-func install(agents: PackedStringArray, dry_run := false) -> void:
+func install(agents: PackedStringArray, rules := true, dry_run := false) -> void:
 	_dry_run = dry_run
 	written.clear()
 	warnings.clear()
 	var info := Project.load_info()
-	var guidelines := compose_guidelines(info)
-	var skills := select_skills(info.addons)
+	var guidelines := compose_guidelines(info, rules)
+	var skills := select_skills(info.addons, rules)
 	var owned := PackedStringArray(_read_manifest().get("skills", []))
 	var installed := PackedStringArray()
 	var done := {}
@@ -58,7 +64,9 @@ func install(agents: PackedStringArray, dry_run := false) -> void:
 			installed.append_array(_install_skills(agent.skills, skills, owned))
 		done[agent.guidelines] = true
 		done[agent.skills] = true
-	var manifest := JSON.stringify({"agents": agents, "skills": installed}, "  ") + "\n"
+	if rules and not dry_run:
+		Rules.write_index()
+	var manifest := JSON.stringify({"agents": agents, "rules": rules, "skills": installed}, "  ", false) + "\n"
 	_edit(MANIFEST.trim_prefix("res://"), func(_old: String) -> String: return manifest)
 
 
@@ -74,8 +82,8 @@ static func server_command() -> Dictionary:
 			root.path_join(".godot/godot_boost/server.log"), "-s", Project.ADDON_DIR + "/server/server.gd"]}
 
 
-## Core rules plus one file per engine minor version up to the project's.
-static func compose_guidelines(info: Dictionary) -> String:
+## Core rules, one file per engine minor version up to the project's, and the project's own rules.
+static func compose_guidelines(info: Dictionary, rules := true) -> String:
 	var dir := Project.ADDON_DIR.path_join("guidelines")
 	var parts := PackedStringArray()
 	var files := ["core.md", "gdscript.md"]
@@ -89,18 +97,28 @@ static func compose_guidelines(info: Dictionary) -> String:
 		for a: Dictionary in info.addons:
 			lines.append("- %s %s (`addons/%s`)" % [a.name, a.version, a.dir])
 		parts.append("\n".join(lines))
+	if rules:
+		var recorded := Rules.summary()
+		var text := FileAccess.get_file_as_string(dir.path_join("rules.md")).strip_edges()
+		parts.append(text.replace("{{rules}}", "Recorded rules:\n\n" + "\n".join(recorded) if recorded else "No rules have been recorded yet."))
 	return "\n\n".join(parts).replace("{{version}}", info.version)
 
 
-## Skills with `requires-addon` in their frontmatter are only installed next to that addon.
-static func select_skills(addons: Array) -> PackedStringArray:
+## Skills with `requires-addon` in their frontmatter are only installed next to that addon, and
+## those with `requires-feature: rules` only when project rules are on.
+static func select_skills(addons: Array, rules := true) -> PackedStringArray:
 	var dir := Project.ADDON_DIR.path_join("skills")
-	var regex := RegEx.create_from_string("(?m)^\\s*requires-addon:\\s*(\\S+)")
+	var addon_regex := RegEx.create_from_string("(?m)^\\s*requires-addon:\\s*(\\S+)")
+	var feature_regex := RegEx.create_from_string("(?m)^\\s*requires-feature:\\s*rules\\s*$")
 	var selected := PackedStringArray()
 	for skill in DirAccess.get_directories_at(dir):
-		var required := regex.search(FileAccess.get_file_as_string(dir.path_join(skill).path_join("SKILL.md")))
-		if required == null or addons.any(func(a: Dictionary) -> bool: return a.dir.to_lower() == required.get_string(1)):
-			selected.append(skill)
+		var text := FileAccess.get_file_as_string(dir.path_join(skill).path_join("SKILL.md"))
+		var addon := addon_regex.search(text)
+		if addon and not addons.any(func(a: Dictionary) -> bool: return a.dir.to_lower() == addon.get_string(1)):
+			continue
+		if feature_regex.search(text) and not rules:
+			continue
+		selected.append(skill)
 	return selected
 
 

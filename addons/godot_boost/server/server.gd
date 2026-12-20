@@ -64,7 +64,7 @@ func _handle(line: String) -> void:
 		"ping":
 			_send({"id": id, "result": {}})
 		"tools/list":
-			_send({"id": id, "result": {"tools": Tools.DEFINITIONS}})
+			_send({"id": id, "result": {"tools": Tools.definitions()}})
 		"tools/call":
 			var arguments: Variant = params.get("arguments")
 			var result := _tools.call_tool(str(params.get("name", "")), arguments if arguments is Dictionary else {})

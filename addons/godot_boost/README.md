@@ -6,6 +6,7 @@ It is a regular Godot addon written in GDScript. You need nothing besides Godot.
 
 - **Guidelines** for your project's Godot version, so agents stop writing Godot 3 code.
 - **Skills** that agents load only when they need them.
+- **Project rules**: your project's own conventions, which agents record when you correct them and follow in later sessions.
 - **An MCP server**, run by Godot itself, that lets agents search the docs, check scripts, run the game and read its errors.
 
 ## Install
@@ -30,7 +31,7 @@ After you upgrade Godot, move the project, or change addons, open **Project > To
 | Cursor | `AGENTS.md` | `.agents/skills` | `.cursor/mcp.json` |
 | Codex | `AGENTS.md` | `.agents/skills` | `.codex/config.toml` |
 
-Your own content is kept. Boost only changes its `<godot-boost-guidelines>` block, its `godot-boost` MCP entry, and the skills it installed. It also writes `.godot-boost.json` to remember your choices.
+Your own content is kept. Boost only changes its `<godot-boost-guidelines>` block, its `godot-boost` MCP entry, and the skills it installed. It also writes `.godot-boost.json` to remember your choices, and `.ai/rules/index.md` once there are project rules.
 
 Codex only reads `.codex/config.toml` in projects you have marked as trusted.
 
@@ -49,16 +50,40 @@ The MCP configuration contains the paths of Godot and the project on your comput
 | `run_project` | Runs the game or a scene for a few seconds and summarizes its errors |
 | `read_logs` | Reads the game's logs, including runs started from the editor |
 | `run_gdscript` | Runs a piece of GDScript inside the project |
+| `get_rules` | Returns the project rules for the files an agent is about to edit |
+| `record_rule` | Records a convention of this project in `.ai/rules` |
 
 `check_scripts` understands autoloads, unlike `godot --check-only`, which reports them as unknown identifiers.
 
 `search_docs` exports the reference from Godot the first time it runs and caches it. It covers the class reference, not the tutorials in the manual.
+
+## Project rules
+
+Agents forget a correction as soon as the session ends. Project rules keep it. When you tell an agent how things are done in your project, it records a rule:
+
+```markdown
+---
+paths:
+  - "scenes/enemies/**/*.gd"
+---
+
+# Enemy scripts
+
+- Extend EnemyBase and override _on_hit() instead of connecting area_entered again.
+```
+
+Each rule is a Markdown file in `.ai/rules`, with the paths it applies to: `*` matches within a folder and `**` across folders. Before editing a file, agents read the rules for it, and the list of rules is part of their guidelines. Commit the folder so the whole team, and every agent, shares the rules.
+
+To start from your existing code, ask your agent to infer the project's conventions. It proposes rules and records the ones you approve.
+
+You can edit or delete rule files by hand. Click **Update** in the Godot Boost dialog afterwards to refresh the list in your guidelines. To turn project rules off, uncheck **Project rules** in the dialog.
 
 ## Skills
 
 - `godot-scenes-and-signals`
 - `godot-performance`
 - `godot-gut-testing`, installed only if the project has the [GUT](https://github.com/bitwes/Gut) addon
+- `godot-infer-conventions`, which proposes project rules from your code
 
 ## Exported games
 

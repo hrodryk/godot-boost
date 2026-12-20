@@ -105,7 +105,7 @@ func describe_class(name: String) -> String:
 	var ancestors := _ancestors(owner)
 	if not ancestors.is_empty():
 		parts.append("Inherits: %s. Members of these classes are also available." % " < ".join(ancestors))
-	for kind in ["property", "method", "function", "signal", "enum", "constant", "annotation"]:
+	for kind: String in ["property", "method", "function", "signal", "enum", "constant", "annotation"]:
 		if members.has(kind):
 			parts.append("**%s**\n%s" % [kind.capitalize(), "\n".join(members[kind])])
 	return "\n\n".join(parts)
@@ -161,7 +161,7 @@ func _ranked(query: String, limit: int) -> Array[Dictionary]:
 		ranked.append(Vector2(scores[i].x * coverage * _entries[i].weight, i))
 	ranked.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x > b.x)
 	var found: Array[Dictionary] = []
-	for r in ranked.slice(0, limit + 5):
+	for r: Vector2 in ranked.slice(0, limit + 5):
 		found.append(_entries[int(r.y)])
 	return found
 
@@ -329,7 +329,7 @@ func to_markdown(bbcode: String) -> String:
 func _method_signature(m: Dictionary) -> String:
 	var returns: String = m.get("return_value", {}).get("type", m.get("return_type", "void"))
 	var flags := PackedStringArray()
-	for flag in ["static", "virtual", "const"]:
+	for flag: String in ["static", "virtual", "const"]:
 		if m.get("is_" + flag, false):
 			flags.append(flag)
 	return "%s(%s) -> %s%s" % [m.name, _arguments(m), _type(returns), " [%s]" % ", ".join(flags) if flags else ""]

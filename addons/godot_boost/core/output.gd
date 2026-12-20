@@ -31,7 +31,7 @@ static func parse_issues(output: String) -> Array[Dictionary]:
 
 static func format_issues(issues: Array[Dictionary], limit := 50) -> String:
 	var lines := PackedStringArray()
-	for issue in issues.slice(0, limit):
+	for issue: Dictionary in issues.slice(0, limit):
 		# Engine errors point at C++ sources, so the script frame is the useful location.
 		var where: String = issue.location
 		if not where.begins_with("res://") and not issue.trace.is_empty():

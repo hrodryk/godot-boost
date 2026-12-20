@@ -126,11 +126,11 @@ func _project_info(args: Dictionary) -> String:
 	var info := Project.load_info()
 	var filter: String = args.filter
 	if args.section == "input":
-		var actions := PackedStringArray()
+		var bindings := PackedStringArray()
 		for input: Dictionary in info.inputs:
 			if filter.is_empty() or input.action.containsn(filter):
-				actions.append("- %s: %s" % [input.action, ", ".join(input.events) if input.events else "(no events)"])
-		return "\n".join(actions) if actions else "No matching custom input actions. The built-in ui_* actions are always available."
+				bindings.append("- %s: %s" % [input.action, ", ".join(input.events) if input.events else "(no events)"])
+		return "\n".join(bindings) if bindings else "No matching custom input actions. The built-in ui_* actions are always available."
 	if args.section == "classes":
 		var found := PackedStringArray()
 		for c in Project.list_classes(true):

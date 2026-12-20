@@ -1,3 +1,5 @@
+<img src="media/icon.png" width="96" alt="">
+
 # Godot Boost
 
 Gives AI coding agents the context they need to write correct Godot code. Inspired by [Laravel Boost](https://github.com/laravel/boost).
@@ -12,10 +14,12 @@ It is a regular Godot addon written in GDScript. You need nothing besides Godot.
 
 You need Godot 4.5 or later.
 
-1. Copy `addons/godot_boost` into your project's `addons` folder.
+1. Install **Godot Boost** from the Asset Library tab of the editor, or copy `addons/godot_boost` into your project's `addons` folder.
 2. Open **Project > Project Settings > Plugins** and enable **Godot Boost**.
 3. Choose the agents you use and click **Install**.
 4. Restart your agent.
+
+![The Godot Boost install dialog](media/install.png)
 
 The editor does not need to stay open. Your agent starts the server when it needs it.
 

@@ -12,14 +12,14 @@
 3. Commit, tag and push:
 
    ```sh
-   git tag v0.1.0
-   git push origin main v0.1.0
+   git tag v0.1.1
+   git push origin main v0.1.1
    ```
 
 4. Build the zip. It contains only `addons/godot_boost`, because `.gitattributes` leaves everything else out:
 
    ```sh
-   git archive --format=zip -o godot-boost-0.1.0.zip v0.1.0
+   git archive --format=zip -o godot-boost-0.1.1.zip v0.1.1
    ```
 
 5. On GitHub, create a release from the tag, paste the changelog entry, and attach the zip.
@@ -38,7 +38,7 @@ Go to https://store.godotengine.org, sign in, and choose **Upload Asset**. For a
 | Tags | ai, mcp, tools, editor, gdscript |
 | Thumbnail | `media/icon.png` |
 | Screenshots | `media/install.png`, `media/installed.png` |
-| Version name | 0.1.0 |
+| Version name | 0.1.1 |
 | Minimum Godot version | 4.5 |
 | Changelog | The `CHANGELOG.md` entry |
 | File | The zip from step 1.4 |
@@ -76,14 +76,14 @@ Editors before 4.7 only list assets from the older Asset Library. Go to https://
 | Asset name | Godot Boost |
 | Category | Tools (under Addons) |
 | Godot version | 4.5 |
-| Version | 0.1.0 |
+| Version | 0.1.1 |
 | Repository host | GitHub |
 | Repository URL | https://github.com/hrodryk/godot-boost |
 | Issues URL | Leave empty |
-| Download commit | The full hash of the tagged commit: `git rev-parse v0.1.0` |
-| Icon URL | https://raw.githubusercontent.com/hrodryk/godot-boost/v0.1.0/media/icon.png |
+| Download commit | The full hash of the tagged commit: `git rev-parse v0.1.1` |
+| Icon URL | https://raw.githubusercontent.com/hrodryk/godot-boost/v0.1.1/media/icon.png |
 | License | MIT |
-| Preview | Image: https://raw.githubusercontent.com/hrodryk/godot-boost/v0.1.0/media/install.png |
+| Preview | Image: https://raw.githubusercontent.com/hrodryk/godot-boost/v0.1.1/media/install.png |
 
 **Description** (plain text)
 

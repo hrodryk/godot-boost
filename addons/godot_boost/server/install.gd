@@ -1,8 +1,8 @@
 extends SceneTree
 ## Installs without opening the editor:
-## godot --headless --path <project> -s res://addons/godot_boost/server/install.gd -- claude cursor codex
+## godot --headless --path <project> -s res://addons/godot_boost/server/install.gd -- claude copilot cursor codex gemini
 ## Add --no-rules to turn project rules off, or --rules to turn them back on.
-## Add --shared for a Claude Code configuration that can be committed, or --no-shared to undo it.
+## Add --shared for a .mcp.json that can be committed, or --no-shared to undo it.
 
 const Installer := preload("../core/installer.gd")
 

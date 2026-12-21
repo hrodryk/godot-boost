@@ -33,7 +33,7 @@ func _init() -> void:
 	_rules.tooltip_text = "Lets agents record this project's conventions and follow them in later sessions."
 	layout.add_child(HSeparator.new())
 	layout.add_child(_rules)
-	_shared.text = "Share the Claude Code configuration (.mcp.json)"
+	_shared.text = "Share .mcp.json (Claude Code and GitHub Copilot)"
 	_shared.tooltip_text = "Leaves the paths of this computer out of the file, so you can commit it. Each person sets the GODOT_PATH environment variable."
 	layout.add_child(_shared)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -63,23 +63,25 @@ func open() -> void:
 
 
 func _update_button() -> void:
-	_shared.disabled = not _boxes["claude"].button_pressed
-	get_ok_button().disabled = not _boxes.values().any(func(box: CheckBox) -> bool: return box.button_pressed)
+	var agents := _selected_agents()
+	_shared.disabled = not Installer.can_share(agents)
+	get_ok_button().disabled = agents.is_empty()
+
+
+func _selected_agents() -> PackedStringArray:
+	return PackedStringArray(_boxes.keys().filter(func(agent: String) -> bool: return _boxes[agent].button_pressed))
 
 
 func _install() -> void:
-	var agents := PackedStringArray()
-	for agent in _boxes:
-		if _boxes[agent].button_pressed:
-			agents.append(agent)
+	var agents := _selected_agents()
 	var installer := Installer.new()
-	var shared := _shared.button_pressed and "claude" in agents
+	var shared := _shared.button_pressed and Installer.can_share(agents)
 	installer.install(agents, _rules.button_pressed, shared)
 	var lines := PackedStringArray()
 	if installer.written:
 		lines.append("Updated %d files." % installer.written.size())
 		lines.append("Restart your agent to load the changes.")
-		if not shared or agents.size() > 1:
+		if not shared or Array(agents).any(func(id: String) -> bool: return not Installer.can_share([id])):
 			lines.append("The MCP configuration%s contains paths from this computer, so avoid committing it." % (" of the other agents" if shared else ""))
 	else:
 		lines.append("Everything was already up to date.")

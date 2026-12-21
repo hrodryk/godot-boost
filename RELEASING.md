@@ -49,7 +49,7 @@ Version-aware guidelines, skills and MCP tools that help AI coding agents write 
 
 **Description**
 
-Godot Boost gives AI coding agents, such as Claude Code, Cursor and Codex, the context they need to write correct code for your project. Inspired by Laravel Boost.
+Godot Boost gives AI coding agents, such as Claude Code, GitHub Copilot, Cursor, Codex and Gemini CLI, the context they need to write correct code for your project. Inspired by Laravel Boost.
 
 It needs nothing besides Godot. Enable the plugin, choose your agents and click Install. It then sets up three things:
 

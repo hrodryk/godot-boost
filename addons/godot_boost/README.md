@@ -28,8 +28,10 @@ After you upgrade Godot, move the project, or change addons, open **Project > To
 | Agent | Guidelines | Skills | MCP configuration |
 |---|---|---|---|
 | Claude Code | `CLAUDE.md` | `.claude/skills` | `.mcp.json` |
+| GitHub Copilot | `AGENTS.md` | `.github/skills` | `.mcp.json` |
 | Cursor | `AGENTS.md` | `.agents/skills` | `.cursor/mcp.json` |
 | Codex | `AGENTS.md` | `.agents/skills` | `.codex/config.toml` |
+| Gemini CLI | `GEMINI.md` | `.agents/skills` | `.gemini/settings.json` |
 
 Your own content is kept. Boost only changes its `<godot-boost-guidelines>` block, its `godot-boost` MCP entry, and the skills it installed. It also writes `.godot-boost.json` to remember your choices, and `.ai/rules/index.md` once there are project rules.
 
@@ -39,11 +41,11 @@ Codex only reads `.codex/config.toml` in projects you have marked as trusted.
 
 The MCP configuration contains the paths of Godot and the project on your computer. Keep it out of version control, and have each person click **Install** once.
 
-With Claude Code you can commit `.mcp.json` instead. This also helps if you use the same project on more than one computer:
+With Claude Code and GitHub Copilot you can commit `.mcp.json` instead. This also helps if you use the same project on more than one computer:
 
-1. Check **Share the Claude Code configuration** in the dialog and click **Update**.
+1. Check **Share .mcp.json** in the dialog and click **Update**.
 2. On each computer, set the `GODOT_PATH` environment variable to the Godot executable. The dialog shows the path to use. If the `godot` command already works in your terminal, you can skip this step.
-3. Start Claude Code from the project folder, not from a folder inside it.
+3. Start your agent from the project folder, not from a folder inside it.
 
 ## Tools
 

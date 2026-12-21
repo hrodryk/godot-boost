@@ -6,14 +6,18 @@ const Rules := preload("rules.gd")
 const MANIFEST := "res://.godot-boost.json"
 ## npm package of an MCP server that controls the running game. The guidelines explain how to use both.
 const RUNTIME_PACKAGE := "godot-mcp-runtime"
+## Agents that read this file can also expand environment variables with a default value in it.
+const SHARED_CONFIG := ".mcp.json"
 const TAG_OPEN := "<godot-boost-guidelines>"
 const TAG_CLOSE := "</godot-boost-guidelines>"
 
 ## `detect` lists files that suggest the agent is already used in the project.
 const AGENTS: Dictionary[String, Dictionary] = {
-	"claude": {"label": "Claude Code", "detect": [".claude", "CLAUDE.md", ".mcp.json"], "guidelines": "CLAUDE.md", "skills": ".claude/skills", "mcp": ".mcp.json"},
+	"claude": {"label": "Claude Code", "detect": [".claude", "CLAUDE.md", ".mcp.json"], "guidelines": "CLAUDE.md", "skills": ".claude/skills", "mcp": SHARED_CONFIG},
+	"copilot": {"label": "GitHub Copilot", "detect": [".github/copilot-instructions.md", ".github/skills"], "guidelines": "AGENTS.md", "skills": ".github/skills", "mcp": SHARED_CONFIG},
 	"cursor": {"label": "Cursor", "detect": [".cursor"], "guidelines": "AGENTS.md", "skills": ".agents/skills", "mcp": ".cursor/mcp.json"},
 	"codex": {"label": "Codex", "detect": [".codex"], "guidelines": "AGENTS.md", "skills": ".agents/skills", "mcp": ".codex/config.toml"},
+	"gemini": {"label": "Gemini CLI", "detect": [".gemini", "GEMINI.md"], "guidelines": "GEMINI.md", "skills": ".agents/skills", "mcp": ".gemini/settings.json"},
 }
 
 var written := PackedStringArray()
@@ -45,6 +49,11 @@ static func is_shared() -> bool:
 	return _read_manifest().get("shared", false)
 
 
+## Whether any of these agents reads .mcp.json.
+static func can_share(agents: PackedStringArray) -> bool:
+	return Array(agents).any(func(id: String) -> bool: return AGENTS[id].mcp == SHARED_CONFIG)
+
+
 ## Whether installing again would change something, for example after a Godot or addon upgrade.
 static func is_outdated() -> bool:
 	var check := new()
@@ -66,14 +75,17 @@ func install(agents: PackedStringArray, rules := true, shared := false, dry_run 
 		if not done.has(agent.guidelines):
 			var guidelines := compose_guidelines(info, rules, _runtime_server(agents, agent.guidelines))
 			_edit(agent.guidelines, merge_block.bind(guidelines))
-		# Only Claude Code can expand environment variables with a default value.
-		var server := shared_server_command() if shared and id == "claude" else server_command()
+		var server := shared_server_command() if shared and agent.mcp == SHARED_CONFIG else server_command()
 		_edit(agent.mcp, (merge_toml if agent.mcp.ends_with(".toml") else merge_json).bind(server))
 		if not done.has(agent.skills):
 			installed.append_array(_install_skills(agent.skills, skills, owned))
 		done[agent.guidelines] = true
 		done[agent.skills] = true
-	if shared and "claude" in agents and OS.get_environment("GODOT_PATH").is_empty():
+	# Skills of agents that are no longer chosen stay ours, so that choosing them again updates the files.
+	for path in owned:
+		if not done.has(path.get_base_dir().get_base_dir()) and _exists("res://" + path):
+			installed.append(path)
+	if shared and can_share(agents) and OS.get_environment("GODOT_PATH").is_empty():
 		warnings.append("Set the GODOT_PATH environment variable to %s, unless the godot command already works in your terminal." % server_command().command)
 	if rules and not dry_run:
 		Rules.write_index()

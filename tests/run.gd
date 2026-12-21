@@ -255,6 +255,27 @@ func test_z2c_shared_configuration() -> bool:
 	return true
 
 
+func test_z2d_copilot_and_gemini() -> bool:
+	var claude := _read(".mcp.json")
+	_write(".gemini/settings.json", "{\"ui\": {\"theme\": \"GitHub\"}}")
+	_install(["claude", "copilot", "cursor", "codex", "gemini"])
+	# Copilot reads the same file as Claude Code.
+	eq(_read(".mcp.json"), claude)
+	has(_read(".github/skills/godot-performance/SKILL.md"), "name: godot-performance")
+	has(_read("GEMINI.md"), "# Godot Boost guidelines")
+	var gemini: Dictionary = JSON.parse_string(_read(".gemini/settings.json"))
+	eq(gemini.ui.theme, "GitHub")
+	eq(gemini.mcpServers["godot-boost"].command, OS.get_executable_path())
+	has_not(_install([]), "Updated")
+	# Copilot can use the shared configuration without Claude Code.
+	_install(["copilot", "--shared"])
+	has(_read(".mcp.json"), "${GODOT_PATH:-godot}")
+	# Choosing an agent again still recognizes the skills that Godot Boost installed for it.
+	has_not(_install(["claude", "cursor", "codex", "--no-shared"]), "Skipped .claude/skills/godot-infer-conventions")
+	eq(_read(".mcp.json"), claude)
+	return true
+
+
 func test_z3_protocol() -> bool:
 	var server: Dictionary = JSON.parse_string(_read(".mcp.json")).mcpServers["godot-boost"]
 	_client.start(server.command, PackedStringArray(server.args))

@@ -5,7 +5,9 @@
 - Project rules: agents record the project's conventions in `.ai/rules` with the new `record_rule` tool, and read them with `get_rules` before editing files. The rules are listed in the guidelines, and can be turned off in the dialog.
 - New skill, `godot-infer-conventions`, which proposes rules from the existing code.
 - When the project also uses the [godot-mcp-runtime](https://github.com/Erodenn/godot-mcp-runtime) MCP server, the guidelines tell agents when to use each server.
-- New option, **Share the Claude Code configuration**, which leaves the paths of your computer out of `.mcp.json`. You can then commit the file, or use the same project on Windows and macOS.
+- Support for GitHub Copilot and Gemini CLI.
+- New option, **Share .mcp.json**, which leaves the paths of your computer out of the file that Claude Code and GitHub Copilot read. You can then commit the file, or use the same project on Windows and macOS.
+- Fixed: after unchecking an agent and checking it again, its skills were no longer updated.
 - `search_docs` finds more from questions in plain English. It knows everyday words such as "spawn" and "click", ranks common classes above internal ones, shows the 2D and 3D versions of an API as one result, and lists the names of further matches.
 
 ## 0.1.1 - 2026-12-19

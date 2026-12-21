@@ -1,0 +1,72 @@
+extends RefCounted
+## Everyday game development words and the words Godot's reference uses for the same thing.
+##
+## Values are words separated by spaces. Add general vocabulary here, not whole questions: an
+## entry should help many searches.
+
+## Keys are stemmed the same way as search terms.
+const SYNONYMS: Dictionary[String, String] = {
+	"spawn": "instantiate",
+	"destroy": "free",
+	"delete": "free erase",
+	"kill": "free",
+	"despawn": "free",
+	"wait": "timer",
+	"delay": "timer",
+	"cooldown": "timer",
+	"click": "pressed",
+	"clicked": "pressed",
+	"tap": "pressed touch",
+	"gamepad": "joy joypad",
+	"controller": "joy joypad",
+	"rumble": "vibration",
+	"keyboard": "action key",
+	"sound": "audio",
+	"sfx": "audio",
+	"music": "audio",
+	"fade": "modulate",
+	"transparent": "modulate alpha",
+	"opacity": "modulate alpha",
+	"tint": "modulate",
+	"picture": "texture image",
+	"cursor": "mouse",
+	"hide": "visible",
+	"show": "visible",
+	"level": "scene",
+	"game": "tree",
+	"restart": "reload",
+	"exit": "quit",
+	"setting": "config",
+	"option": "config",
+	"fps": "frames second",
+	"knockback": "impulse",
+	"push": "impulse force",
+	"hit": "collision entered",
+	"touch": "collision entered",
+	"overlap": "entered overlapping",
+	"trigger": "entered",
+	"teleport": "global position",
+	"face": "look",
+	"towards": "look",
+	"speed": "velocity",
+	"clone": "duplicate",
+	"list": "array",
+	"random": "rand",
+	"drawing": "draw",
+	"once": "shot",
+	"screenshot": "viewport texture image",
+	"slider": "range",
+	"restrict": "clamp",
+	"obstacle": "avoidance navigation",
+	"walk": "move velocity",
+	"call": "method",
+	"function": "method",
+}
+
+## Expressions whose words mean something else on their own.
+const PHRASES: Dictionary[String, String] = {
+	"slow motion": "time scale",
+	"mouse cursor": "mouse mode",
+	"full screen": "fullscreen",
+	"double jump": "floor",
+}

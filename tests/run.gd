@@ -1,5 +1,7 @@
 extends SceneTree
 ## Runs all tests: godot --headless --path . -s res://tests/run.gd
+## Add "-- unit" or "-- integration" to run one group. The groups do not depend on each other, so
+## they can run at the same time.
 
 const GodotText := preload("res://addons/godot_boost/core/godot_text.gd")
 const Installer := preload("res://addons/godot_boost/core/installer.gd")
@@ -18,8 +20,15 @@ var _client := McpClient.new()
 
 
 func _init() -> void:
+	var group := " ".join(OS.get_cmdline_user_args())
+	if not group in ["", "unit", "integration"]:
+		printerr("Unknown test group: ", group)
+		quit(1)
+		return
 	for method in get_script().get_script_method_list():
-		if method.name.begins_with("test_"):
+		# Integration tests are named test_z... and share one game, so they run in order.
+		var is_integration: bool = method.name.begins_with("test_z")
+		if method.name.begins_with("test_") and (group.is_empty() or is_integration == (group == "integration")):
 			_current = method.name
 			var before := _failures
 			# A script error aborts the test, which then returns false.
@@ -127,15 +136,19 @@ func test_docs_search() -> bool:
 	eq(docs.to_markdown("Use [method foo] on [Node].[codeblocks][gdscript]\nfoo()\n[/gdscript][csharp]\nFoo();\n[/csharp][/codeblocks]"),
 			"Use `foo` on `Node`.\n```gdscript\nfoo()\n```")
 	var cases: Array = JSON.parse_string(FileAccess.get_file_as_string("res://tests/search_cases.json"))
-	var found := 0
+	var full := 0
+	var listed := 0
 	for case: Array in cases:
-		var titles := docs.search_titles(case[0], 5)
-		if Array(case[1].split("|")).any(func(t: String) -> bool: return t in titles):
-			found += 1
-		else:
-			print("    not in the top 5: %s => %s" % [case[0], ", ".join(titles)])
-	print("    %d of %d searches found the expected entry" % [found, cases.size()])
-	check(found >= cases.size() * 0.85, "search quality")
+		var wanted: PackedStringArray = case[1].split("|")
+		var groups := docs._grouped(case[0], 5 + Docs.RELATED)
+		var rank := groups.find_custom(func(group: Array) -> bool:
+			return group.any(func(e: Dictionary) -> bool: return e.title in wanted))
+		full += int(rank != -1 and rank < 5)
+		listed += int(rank != -1)
+	print("    of %d searches, %d show the expected entry in full and %d at least list it" % [cases.size(), full, listed])
+	# Slightly below the current results, to catch a change that makes the ranking worse.
+	check(full >= cases.size() * 0.72, "searches that show the expected entry")
+	check(listed >= cases.size() * 0.80, "searches that list the expected entry")
 	eq(docs.search_titles("CharacterBody2D.global_position", 1), PackedStringArray(["Node2D.global_position"]))
 	has(docs.describe_class("timer"), "signal timeout()")
 	_check_documented_apis(docs)
@@ -171,6 +184,8 @@ func _check_documented_apis(docs: Docs) -> void:
 
 func test_z1_install() -> bool:
 	_copy("res://tests/fixture", _game)
+	# Godot names the user data folder, with its logs, after the project. Runs must not share it.
+	_write("project.godot", _read("project.godot").replace("Godot Boost Fixture", _game.get_file()))
 	_copy("res://addons/godot_boost", _game.path_join("addons/godot_boost"))
 	_write("CLAUDE.md", "# My rules\n")
 	_write(".claude/skills/godot-performance/SKILL.md", "mine")
@@ -313,7 +328,7 @@ func test_z9_server_exits_and_leaves_no_noise() -> bool:
 	eq(_client.noise, PackedStringArray())
 	var data_dir := _client.tool("run_gdscript", {"code": "print(OS.get_user_data_dir())"})
 	check(_client.stop(), "server exits when its input closes")
-	if data_dir.ends_with("Godot Boost Fixture"):
+	if data_dir.ends_with(_game.get_file()):
 		_remove(data_dir)
 	return true
 

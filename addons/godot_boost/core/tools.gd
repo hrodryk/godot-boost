@@ -25,7 +25,7 @@ const DEFINITIONS: Array[Dictionary] = [
 	},
 	{
 		"name": "search_docs",
-		"description": "Searches the class reference of the exact Godot version this project uses: classes, methods, properties, signals, enums, annotations. Use it before relying on an API from memory. Covers the API only, not the manual's tutorials.",
+		"description": "Searches the class reference of the exact Godot version this project uses: classes, methods, properties, signals, enums, annotations. Use it before relying on an API from memory. For a task, pass two or three queries: the API name you expect, and the task in other words. Covers the API only, not the manual's tutorials.",
 		"annotations": READ_ONLY,
 		"inputSchema": {"type": "object", "properties": {
 			"queries": {"type": "array", "items": {"type": "string"}, "default": [], "description": "Names or English keywords, e.g. ['CharacterBody2D.move_and_slide', 'tween parallel']"},

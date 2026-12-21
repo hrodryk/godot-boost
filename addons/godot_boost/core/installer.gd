@@ -4,6 +4,8 @@ extends RefCounted
 const Project := preload("project.gd")
 const Rules := preload("rules.gd")
 const MANIFEST := "res://.godot-boost.json"
+## npm package of an MCP server that controls the running game. The guidelines explain how to use both.
+const RUNTIME_PACKAGE := "godot-mcp-runtime"
 const TAG_OPEN := "<godot-boost-guidelines>"
 const TAG_CLOSE := "</godot-boost-guidelines>"
 
@@ -50,7 +52,6 @@ func install(agents: PackedStringArray, rules := true, dry_run := false) -> void
 	written.clear()
 	warnings.clear()
 	var info := Project.load_info()
-	var guidelines := compose_guidelines(info, rules)
 	var skills := select_skills(info.addons, rules)
 	var owned := PackedStringArray(_read_manifest().get("skills", []))
 	var installed := PackedStringArray()
@@ -58,6 +59,7 @@ func install(agents: PackedStringArray, rules := true, dry_run := false) -> void
 	for id in agents:
 		var agent: Dictionary = AGENTS[id]
 		if not done.has(agent.guidelines):
+			var guidelines := compose_guidelines(info, rules, _runtime_server(agents, agent.guidelines))
 			_edit(agent.guidelines, merge_block.bind(guidelines))
 		_edit(agent.mcp, (merge_toml if agent.mcp.ends_with(".toml") else merge_json).bind(server_command()))
 		if not done.has(agent.skills):
@@ -82,11 +84,47 @@ static func server_command() -> Dictionary:
 			root.path_join(".godot/godot_boost/server.log"), "-s", Project.ADDON_DIR + "/server/server.gd"]}
 
 
+## Name that the user gave to the godot-mcp-runtime server in an MCP configuration, or "".
+static func find_runtime_server(config: String, is_toml: bool) -> String:
+	if not RUNTIME_PACKAGE in config:
+		return ""
+	if is_toml:
+		for table in ("\n" + config).split("\n[", false):
+			var header := RegEx.create_from_string("^mcp_servers\\.\"?([^\\].\"]+)\"?\\]").search(table)
+			if header and RUNTIME_PACKAGE in table:
+				return header.get_string(1)
+		return ""
+	var json := JSON.new()
+	if json.parse(config) != OK or not json.data is Dictionary:
+		return ""
+	var servers: Variant = json.data.get("mcpServers")
+	if servers is Dictionary:
+		for name: String in servers:
+			if RUNTIME_PACKAGE in JSON.stringify(servers[name]):
+				return name
+	return ""
+
+
+## The runtime server configured for any of the agents that read this guidelines file.
+static func _runtime_server(agents: PackedStringArray, guidelines_file: String) -> String:
+	for id in agents:
+		var agent: Dictionary = AGENTS[id]
+		var path: String = "res://" + agent.mcp
+		if agent.guidelines == guidelines_file and FileAccess.file_exists(path):
+			var name := find_runtime_server(FileAccess.get_file_as_string(path), path.ends_with(".toml"))
+			if name:
+				return name
+	return ""
+
+
 ## Core rules, one file per engine minor version up to the project's, and the project's own rules.
-static func compose_guidelines(info: Dictionary, rules := true) -> String:
+## `runtime` is the name of the godot-mcp-runtime server, if the project uses it.
+static func compose_guidelines(info: Dictionary, rules := true, runtime := "") -> String:
 	var dir := Project.ADDON_DIR.path_join("guidelines")
 	var parts := PackedStringArray()
 	var files := ["core.md", "gdscript.md"]
+	if runtime:
+		files.insert(1, "runtime.md")
 	for minor in range(str(info.version).get_slice(".", 1).to_int(), -1, -1):
 		files.append("4.%d.md" % minor)
 	for file: String in files:
@@ -101,7 +139,7 @@ static func compose_guidelines(info: Dictionary, rules := true) -> String:
 		var recorded := Rules.summary()
 		var text := FileAccess.get_file_as_string(dir.path_join("rules.md")).strip_edges()
 		parts.append(text.replace("{{rules}}", "Recorded rules:\n\n" + "\n".join(recorded) if recorded else "No rules have been recorded yet."))
-	return "\n\n".join(parts).replace("{{version}}", info.version)
+	return "\n\n".join(parts).replace("{{version}}", info.version).replace("{{runtime}}", runtime)
 
 
 ## Skills with `requires-addon` in their frontmatter are only installed next to that addon, and

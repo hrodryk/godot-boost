@@ -99,7 +99,7 @@ The addon removes itself from exported games while the plugin is enabled.
 ## Limits
 
 - GDScript only. `check_scripts` does not check C#.
-- Headless runs render nothing, so they do not catch visual or shader problems.
+- Headless runs render nothing, so they do not catch visual or shader problems. To let agents see and play the game, add [godot-mcp-runtime](https://github.com/Erodenn/godot-mcp-runtime), which needs Node.js. Click **Update** afterwards, and the guidelines will tell agents when to use each server.
 - Tested on macOS only so far.
 
 ## Development

@@ -116,6 +116,17 @@ func test_guidelines_match_the_version() -> bool:
 	return true
 
 
+func test_runtime_server_detection() -> bool:
+	var json := "{\"mcpServers\": {\"a\": {\"command\": \"x\"}, \"game\": {\"command\": \"npx\", \"args\": [\"-y\", \"godot-mcp-runtime@4\"]}}}"
+	eq(Installer.find_runtime_server(json, false), "game")
+	eq(Installer.find_runtime_server("{\"note\": \"godot-mcp-runtime\"}", false), "")
+	eq(Installer.find_runtime_server("{ godot-mcp-runtime", false), "")
+	var toml := "[mcp_servers.a]\ncommand = \"x\"\n\n[mcp_servers.\"my game\"]\ncommand = \"npx\"\nargs = [\"-y\", \"godot-mcp-runtime\"]\n\n[mcp_servers.b]\ncommand = \"y\"\n"
+	eq(Installer.find_runtime_server(toml, true), "my game")
+	eq(Installer.find_runtime_server("# godot-mcp-runtime\n[mcp_servers.a]\ncommand = \"x\"\n", true), "")
+	return true
+
+
 func test_config_merging() -> bool:
 	var server := {"command": "godot", "args": ["-s", "x"]}
 	var json := Installer.merge_json("{\n    \"timeout\": 30,\n    \"ratio\": 0.5,\n    \"mcpServers\": {\"a\": {\"command\": \"b\"}}\n}", server)
@@ -207,6 +218,23 @@ func test_z2_install_again() -> bool:
 	has(output, "Updated .agents/skills/godot-gut-testing/SKILL.md")
 	check(not DirAccess.dir_exists_absolute(_game.path_join(".agents/skills/godot-gut-testing")), "skill goes away with its addon")
 	has_not(_read("CLAUDE.md"), "addons/gut")
+	return true
+
+
+func test_z2b_runtime_server_guidelines() -> bool:
+	has_not(_read("CLAUDE.md"), "## Running game")
+	var original := _read(".mcp.json")
+	var config: Dictionary = JSON.parse_string(original)
+	config.mcpServers["live"] = {"command": "npx", "args": ["-y", "godot-mcp-runtime"]}
+	_write(".mcp.json", JSON.stringify(config))
+	has(_install([]), "Updated CLAUDE.md")
+	has(_read("CLAUDE.md"), "Use `live` for anything visual")
+	has_not(_read("CLAUDE.md"), "{{")
+	# Only Claude Code has the server, so the file that Cursor and Codex read stays the same.
+	has_not(_read("AGENTS.md"), "## Running game")
+	_write(".mcp.json", original)
+	_install([])
+	has_not(_read("CLAUDE.md"), "## Running game")
 	return true
 
 

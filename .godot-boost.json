@@ -1,0 +1,11 @@
+{
+  "agents": [
+    "claude"
+  ],
+  "rules": true,
+  "skills": [
+    ".claude/skills/godot-infer-conventions/SKILL.md",
+    ".claude/skills/godot-performance/SKILL.md",
+    ".claude/skills/godot-scenes-and-signals/SKILL.md"
+  ]
+}

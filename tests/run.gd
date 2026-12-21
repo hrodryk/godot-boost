@@ -141,6 +141,25 @@ func test_config_merging() -> bool:
 	return true
 
 
+func test_uninstall_edits() -> bool:
+	for own in ["", "# Mine\n", "# Mine\n\n- a\n"]:
+		eq(Installer.remove_block(Installer.merge_block(own, "x")), own)
+	eq(Installer.remove_block("a\n\n<godot-boost-guidelines>\nx\n</godot-boost-guidelines>\n\nb\n"), "a\n\nb\n")
+	eq(Installer.remove_block("a\n"), "a\n")
+	has(Installer.remove_block("a <godot-boost-guidelines>"), "Error:")
+	var server := {"command": "godot", "args": ["-s"]}
+	eq(Installer.remove_json(Installer.merge_json("", server)), "")
+	var own_json := "{\n\t\"a\": 1,\n\t\"mcpServers\": {\n\t\t\"b\": {\n\t\t\t\"url\": \"x\"\n\t\t}\n\t}\n}\n"
+	eq(Installer.remove_json(Installer.merge_json(own_json, server)), own_json)
+	eq(Installer.remove_json("{\"a\":1}"), "{\"a\":1}")
+	has(Installer.remove_json("{ // comment"), "Error:")
+	eq(Installer.remove_toml(Installer.merge_toml("", server)), "")
+	var own_toml := "model = \"x\"\n\n[mcp_servers.b]\ncommand = \"y\"\n"
+	eq(Installer.remove_toml(Installer.merge_toml(own_toml, server)), own_toml)
+	eq(Installer.remove_toml(own_toml), own_toml)
+	return true
+
+
 func test_docs_search() -> bool:
 	var docs := Docs.new()
 	eq(docs.load_reference(), "")
@@ -215,7 +234,7 @@ func test_z2_install_again() -> bool:
 	eq(_read(".claude/skills/godot-performance/SKILL.md"), "mine")
 	_remove(_game.path_join("addons/gut"))
 	var output := _install([])
-	has(output, "Updated .agents/skills/godot-gut-testing/SKILL.md")
+	has(output, "Removed .agents/skills/godot-gut-testing/SKILL.md")
 	check(not DirAccess.dir_exists_absolute(_game.path_join(".agents/skills/godot-gut-testing")), "skill goes away with its addon")
 	has_not(_read("CLAUDE.md"), "addons/gut")
 	return true
@@ -270,7 +289,12 @@ func test_z2d_copilot_and_gemini() -> bool:
 	# Copilot can use the shared configuration without Claude Code.
 	_install(["copilot", "--shared"])
 	has(_read(".mcp.json"), "${GODOT_PATH:-godot}")
-	# Choosing an agent again still recognizes the skills that Godot Boost installed for it.
+	# Unchecking Claude Code and the others removed only what Godot Boost wrote for them.
+	eq(_read(".claude/skills/godot-performance/SKILL.md"), "mine")
+	check(not FileAccess.file_exists(_game.path_join("GEMINI.md")), "GEMINI.md removed")
+	check(not DirAccess.dir_exists_absolute(_game.path_join(".agents")), ".agents removed")
+	eq(JSON.parse_string(_read(".gemini/settings.json")), {"ui": {"theme": "GitHub"}})
+	has_not(_read("CLAUDE.md"), "godot-boost-guidelines")
 	has_not(_install(["claude", "cursor", "codex", "--no-shared"]), "Skipped .claude/skills/godot-infer-conventions")
 	eq(_read(".mcp.json"), claude)
 	return true
@@ -383,7 +407,7 @@ func test_z8b_project_rules() -> bool:
 
 func test_z8c_rules_can_be_turned_off() -> bool:
 	var output := _install(["--no-rules"])
-	has(output, "Updated .claude/skills/godot-infer-conventions/SKILL.md")
+	has(output, "Removed .claude/skills/godot-infer-conventions/SKILL.md")
 	has_not(_read("CLAUDE.md"), "## Project rules")
 	check(not FileAccess.file_exists(_game.path_join(".claude/skills/godot-infer-conventions/SKILL.md")), "rules skill removed")
 	check(FileAccess.file_exists(_game.path_join(".ai/rules/scene-scripts.md")), "recorded rules are kept")
@@ -401,6 +425,22 @@ func test_z9_server_exits_and_leaves_no_noise() -> bool:
 	check(_client.stop(), "server exits when its input closes")
 	if data_dir.ends_with(_game.get_file()):
 		_remove(data_dir)
+	return true
+
+
+func test_z9b_uninstall() -> bool:
+	_write("CLAUDE.md", "# Mine\n\n" + _read("CLAUDE.md"))
+	var output := _install(["--uninstall"])
+	has(output, "Removed .godot-boost.json")
+	has_not(output, "Warning")
+	has(_read("CLAUDE.md"), "# Mine")
+	for path in ["CLAUDE.md", "AGENTS.md", ".mcp.json", ".cursor/mcp.json", ".codex/config.toml"]:
+		if FileAccess.file_exists(_game.path_join(path)):
+			has_not(_read(path), "godot-boost")
+	check(not DirAccess.dir_exists_absolute(_game.path_join(".agents")), ".agents removed")
+	eq(_read(".claude/skills/godot-performance/SKILL.md"), "mine")
+	has(_read(".ai/rules/naming.md"), "Autoloads are nouns.")
+	has(_install([]), "Choose one or more agents")
 	return true
 
 

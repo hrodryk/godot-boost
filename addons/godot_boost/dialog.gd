@@ -8,6 +8,7 @@ var _boxes: Dictionary[String, CheckBox] = {}
 var _rules := CheckBox.new()
 var _shared := CheckBox.new()
 var _status := Label.new()
+var _idle_text := ""
 
 
 func _init() -> void:
@@ -51,13 +52,12 @@ func open() -> void:
 		_boxes[agent].button_pressed = agent in selected
 	_rules.button_pressed = Installer.rules_enabled()
 	_shared.button_pressed = Installer.is_shared()
-	ok_button_text = "Update" if installed else "Install"
 	if installed.is_empty():
-		_status.text = "Your own content in these files is kept."
+		_idle_text = "Your own content in these files is kept."
 	elif Installer.is_outdated():
-		_status.text = "Godot, an addon or Godot Boost changed. Click Update to refresh the files."
+		_idle_text = "Godot, an addon or Godot Boost changed. Click Update to refresh the files."
 	else:
-		_status.text = "Installed and up to date."
+		_idle_text = "Installed and up to date."
 	_update_button()
 	popup_centered()
 
@@ -65,7 +65,16 @@ func open() -> void:
 func _update_button() -> void:
 	var agents := _selected_agents()
 	_shared.disabled = not Installer.can_share(agents)
-	get_ok_button().disabled = agents.is_empty()
+	var installed := Installer.installed_agents()
+	var dropped := Array(installed).filter(func(id: String) -> bool: return not id in agents)
+	ok_button_text = "Install" if installed.is_empty() else "Update" if agents else "Uninstall"
+	get_ok_button().disabled = agents.is_empty() and installed.is_empty()
+	_status.text = _idle_text
+	if installed and agents.is_empty():
+		_status.text = "Removes everything Godot Boost wrote. Your own content and the project rules stay."
+	elif dropped:
+		var names := dropped.map(func(id: String) -> String: return Installer.AGENTS[id].label if Installer.AGENTS.has(id) else id)
+		_status.text = "Removes what Godot Boost wrote for %s. Your own content stays." % ", ".join(names)
 
 
 func _selected_agents() -> PackedStringArray:
@@ -78,13 +87,16 @@ func _install() -> void:
 	var shared := _shared.button_pressed and Installer.can_share(agents)
 	installer.install(agents, _rules.button_pressed, shared)
 	var lines := PackedStringArray()
-	if installer.written:
-		lines.append("Updated %d files." % installer.written.size())
+	if agents.is_empty():
+		lines.append("Uninstalled. You can now turn the plugin off and delete its folder.")
+	elif installer.written or installer.removed:
+		lines.append("Updated %d files." % installer.written.size() + (" Removed %d." % installer.removed.size() if installer.removed else ""))
 		lines.append("Restart your agent to load the changes.")
 		if not shared or Array(agents).any(func(id: String) -> bool: return not Installer.can_share([id])):
 			lines.append("The MCP configuration%s contains paths from this computer, so avoid committing it." % (" of the other agents" if shared else ""))
 	else:
 		lines.append("Everything was already up to date.")
 	lines.append_array(installer.warnings)
+	_idle_text = "Installed and up to date." if agents else "Your own content in these files is kept."
+	_update_button()
 	_status.text = "\n".join(lines)
-	ok_button_text = "Update"

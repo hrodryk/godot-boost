@@ -47,6 +47,12 @@ With Claude Code and GitHub Copilot you can commit `.mcp.json` instead. This als
 2. On each computer, set the `GODOT_PATH` environment variable to the Godot executable. The dialog shows the path to use. If the `godot` command already works in your terminal, you can skip this step.
 3. Start your agent from the project folder, not from a folder inside it.
 
+### Uninstall
+
+Open the Godot Boost dialog, uncheck every agent and click **Uninstall**. Then turn the plugin off and delete `addons/godot_boost`. Unchecking only some agents and clicking **Update** removes what was written for them.
+
+Your own content stays, including the project rules in `.ai/rules`.
+
 ## Tools
 
 | Tool | What it does |

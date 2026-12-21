@@ -21,6 +21,7 @@ const AGENTS: Dictionary[String, Dictionary] = {
 }
 
 var written := PackedStringArray()
+var removed := PackedStringArray()
 var warnings := PackedStringArray()
 var _dry_run := false
 
@@ -58,16 +59,24 @@ static func can_share(agents: PackedStringArray) -> bool:
 static func is_outdated() -> bool:
 	var check := new()
 	check.install(installed_agents(), rules_enabled(), is_shared(), true)
-	return not check.written.is_empty()
+	return not check.written.is_empty() or not check.removed.is_empty()
 
 
+## Agents from the last install that are no longer in `agents` lose what Godot Boost wrote for them,
+## so an empty list uninstalls. Project rules belong to the user and stay.
 func install(agents: PackedStringArray, rules := true, shared := false, dry_run := false) -> void:
 	_dry_run = dry_run
 	written.clear()
+	removed.clear()
 	warnings.clear()
 	var info := Project.load_info()
 	var skills := select_skills(info.addons, rules)
 	var owned := PackedStringArray(_read_manifest().get("skills", []))
+	_remove_unused(agents, owned)
+	if agents.is_empty():
+		if _exists(MANIFEST):
+			_delete(MANIFEST.trim_prefix("res://"))
+		return
 	var installed := PackedStringArray()
 	var done := {}
 	for id in agents:
@@ -81,10 +90,6 @@ func install(agents: PackedStringArray, rules := true, shared := false, dry_run 
 			installed.append_array(_install_skills(agent.skills, skills, owned))
 		done[agent.guidelines] = true
 		done[agent.skills] = true
-	# Skills of agents that are no longer chosen stay ours, so that choosing them again updates the files.
-	for path in owned:
-		if not done.has(path.get_base_dir().get_base_dir()) and _exists("res://" + path):
-			installed.append(path)
 	if shared and can_share(agents) and OS.get_environment("GODOT_PATH").is_empty():
 		warnings.append("Set the GODOT_PATH environment variable to %s, unless the godot command already works in your terminal." % server_command().command)
 	if rules and not dry_run:
@@ -208,6 +213,33 @@ static func merge_block(existing: String, content: String) -> String:
 	return "%s\n\n%s\n" % [existing.strip_edges(false, true), block]
 
 
+static func remove_block(existing: String) -> String:
+	var start := existing.find(TAG_OPEN)
+	var end := existing.find(TAG_CLOSE)
+	if start == -1 and end == -1:
+		return existing
+	if start == -1 or end < start:
+		return "Error: it has an incomplete %s block. Remove it by hand" % TAG_OPEN
+	var before := existing.left(start).strip_edges(false, true)
+	var after := existing.substr(end + TAG_CLOSE.length()).strip_edges()
+	var kept := before + ("\n\n" if before and after else "") + after
+	return kept + "\n" if kept else ""
+
+
+static func remove_json(existing: String) -> String:
+	var json := JSON.new()
+	if json.parse(existing) != OK or not json.data is Dictionary:
+		return "Error: it is not a valid JSON configuration"
+	var config: Dictionary = _restore_integers(json.data)
+	var servers: Variant = config.get("mcpServers")
+	if not servers is Dictionary or not servers.has("godot-boost"):
+		return existing
+	servers.erase("godot-boost")
+	if servers.is_empty():
+		config.erase("mcpServers")
+	return _stringify(config, existing) if config else ""
+
+
 static func merge_json(existing: String, server: Dictionary) -> String:
 	var json := JSON.new()
 	json.data = {}
@@ -219,6 +251,11 @@ static func merge_json(existing: String, server: Dictionary) -> String:
 	if servers.get("godot-boost") == server:
 		return existing
 	servers["godot-boost"] = server
+	return _stringify(config, existing)
+
+
+## Uses the indentation of the existing text.
+static func _stringify(config: Dictionary, existing: String) -> String:
 	var indent := RegEx.create_from_string("(?m)^([ \\t]+)\"").search(existing)
 	return JSON.stringify(config, indent.get_string(1) if indent else "  ", false) + "\n"
 
@@ -226,10 +263,24 @@ static func merge_json(existing: String, server: Dictionary) -> String:
 static func merge_toml(existing: String, server: Dictionary) -> String:
 	# JSON strings and string arrays are also valid TOML.
 	var table := "[mcp_servers.godot-boost]\ncommand = %s\nargs = %s\n" % [JSON.stringify(server.command), JSON.stringify(server.args)]
-	var current := RegEx.create_from_string("(?m)^\\[mcp_servers\\.godot-boost\\][^\\n]*\\n(?:(?!\\s*\\[)[^\\n]*(?:\\n|$))*").search(existing)
+	var current := _find_toml_table(existing)
 	if current:
 		return (existing.left(current.get_start()) + table + existing.substr(current.get_end())).strip_edges(false, true) + "\n"
 	return table if existing.strip_edges().is_empty() else "%s\n\n%s" % [existing.strip_edges(false, true), table]
+
+
+static func remove_toml(existing: String) -> String:
+	var current := _find_toml_table(existing)
+	if current == null:
+		return existing
+	var before := existing.left(current.get_start()).strip_edges(false, true)
+	var after := existing.substr(current.get_end()).strip_edges()
+	var kept := before + ("\n\n" if before and after else "") + after
+	return kept + "\n" if kept else ""
+
+
+static func _find_toml_table(text: String) -> RegExMatch:
+	return RegEx.create_from_string("(?m)^\\[mcp_servers\\.godot-boost\\][^\\n]*\\n(?:(?!\\s*\\[)[^\\n]*(?:\\n|$))*").search(text)
 
 
 ## Godot reads every JSON number as a float and would write 30 back as 30.0.
@@ -260,14 +311,51 @@ static func _exists(path: String) -> bool:
 	return FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path)
 
 
+func _remove_unused(agents: PackedStringArray, owned: PackedStringArray) -> void:
+	var used := {}
+	for id in agents:
+		for key: String in ["guidelines", "skills", "mcp"]:
+			used[AGENTS[id][key]] = true
+	for id in installed_agents():
+		if not AGENTS.has(id):
+			continue
+		var agent: Dictionary = AGENTS[id]
+		if not used.has(agent.guidelines) and _exists("res://" + agent.guidelines):
+			_edit(agent.guidelines, remove_block)
+		if not used.has(agent.mcp) and _exists("res://" + agent.mcp):
+			_edit(agent.mcp, remove_toml if agent.mcp.ends_with(".toml") else remove_json)
+	for path in owned:
+		if not used.has(path.get_base_dir().get_base_dir()) and _exists("res://" + path):
+			_delete(path)
+
+
 func _edit(path: String, change: Callable) -> void:
 	var file_path := "res://" + path
 	var existing := FileAccess.get_file_as_string(file_path) if FileAccess.file_exists(file_path) else ""
 	var next: String = change.call(existing)
 	if next.begins_with("Error: "):
 		warnings.append("Skipped %s: %s." % [path, next.trim_prefix("Error: ")])
+	elif next.is_empty() and existing:
+		_delete(path)
 	elif next != existing:
 		_store(path, next)
+
+
+## Also removes the folders that this leaves empty.
+func _delete(path: String) -> void:
+	# A guidelines file can be shared by two agents that were both unchecked.
+	if path in removed:
+		return
+	removed.append(path)
+	if _dry_run:
+		return
+	var error := DirAccess.remove_absolute("res://" + path)
+	if error:
+		warnings.append("Could not remove %s: %s." % [path, error_string(error)])
+		return
+	var dir := path.get_base_dir()
+	while dir and DirAccess.remove_absolute("res://" + dir) == OK:
+		dir = dir.get_base_dir()
 
 
 func _store(path: String, text: String) -> void:
@@ -286,10 +374,7 @@ func _install_skills(base: String, skills: PackedStringArray, owned: PackedStrin
 	var installed := PackedStringArray()
 	for path in owned:
 		if path.begins_with(base + "/") and not path.get_base_dir().get_file() in skills and _exists("res://" + path):
-			if not _dry_run:
-				DirAccess.remove_absolute("res://" + path)
-				DirAccess.remove_absolute("res://" + path.get_base_dir())
-			written.append(path)
+			_delete(path)
 	for skill in skills:
 		var path := base.path_join(skill).path_join("SKILL.md")
 		if _exists("res://" + path) and not path in owned:

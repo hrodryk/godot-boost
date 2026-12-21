@@ -2,16 +2,23 @@ extends SceneTree
 ## Installs without opening the editor:
 ## godot --headless --path <project> -s res://addons/godot_boost/server/install.gd -- claude cursor codex
 ## Add --no-rules to turn project rules off, or --rules to turn them back on.
+## Add --shared for a Claude Code configuration that can be committed, or --no-shared to undo it.
 
 const Installer := preload("../core/installer.gd")
 
 
 func _init() -> void:
-	var agents := OS.get_cmdline_user_args()
+	var agents := PackedStringArray()
 	var rules := Installer.rules_enabled()
-	if "--no-rules" in agents or "--rules" in agents:
-		rules = "--rules" in agents
-		agents = Array(agents).filter(func(a: String) -> bool: return not a.begins_with("--"))
+	var shared := Installer.is_shared()
+	for arg in OS.get_cmdline_user_args():
+		match arg:
+			"--rules", "--no-rules":
+				rules = arg == "--rules"
+			"--shared", "--no-shared":
+				shared = arg == "--shared"
+			_:
+				agents.append(arg)
 	if agents.is_empty():
 		agents = Installer.installed_agents()
 	var valid := not agents.is_empty()
@@ -22,7 +29,7 @@ func _init() -> void:
 		quit(1)
 		return
 	var installer := Installer.new()
-	installer.install(agents, rules)
+	installer.install(agents, rules, shared)
 	for path in installer.written:
 		print("Updated ", path)
 	for warning in installer.warnings:

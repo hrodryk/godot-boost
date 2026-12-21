@@ -3,6 +3,7 @@
     "claude"
   ],
   "rules": true,
+  "shared": false,
   "skills": [
     ".claude/skills/godot-infer-conventions/SKILL.md",
     ".claude/skills/godot-performance/SKILL.md",

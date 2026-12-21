@@ -42,6 +42,12 @@ Codex only reads `.codex/config.toml` in projects you have marked as trusted.
 
 The MCP configuration contains the paths of Godot and the project on your computer. Keep it out of version control, and have each person click **Install** once.
 
+With Claude Code you can commit `.mcp.json` instead. This also helps if you use the same project on more than one computer:
+
+1. Check **Share the Claude Code configuration** in the dialog and click **Update**.
+2. On each computer, set the `GODOT_PATH` environment variable to the Godot executable. The dialog shows the path to use. If the `godot` command already works in your terminal, you can skip this step.
+3. Start Claude Code from the project folder, not from a folder inside it.
+
 ## Tools
 
 | Tool | What it does |
@@ -100,7 +106,7 @@ The addon removes itself from exported games while the plugin is enabled.
 
 - GDScript only. `check_scripts` does not check C#.
 - Headless runs render nothing, so they do not catch visual or shader problems. To let agents see and play the game, add [godot-mcp-runtime](https://github.com/Erodenn/godot-mcp-runtime), which needs Node.js. Click **Update** afterwards, and the guidelines will tell agents when to use each server.
-- Tested on macOS only so far.
+- Tested on macOS and Windows. Linux should work, but has not been tested.
 
 ## Development
 
@@ -116,7 +122,7 @@ To install without the editor, for example in a script:
 godot --headless --path <project> -s res://addons/godot_boost/server/install.gd -- claude cursor codex
 ```
 
-Add `--no-rules` to turn project rules off.
+Add `--no-rules` to turn project rules off, or `--shared` for a Claude Code configuration that can be committed.
 
 Guidelines are in `addons/godot_boost/guidelines`: `core.md`, `gdscript.md`, and one file per Godot version, named `4.x.md`. A project gets every version file up to its own.
 

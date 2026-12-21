@@ -40,14 +40,19 @@ static func rules_enabled() -> bool:
 	return _read_manifest().get("rules", true)
 
 
+## Whether .mcp.json has no paths from this computer, so that it can be committed.
+static func is_shared() -> bool:
+	return _read_manifest().get("shared", false)
+
+
 ## Whether installing again would change something, for example after a Godot or addon upgrade.
 static func is_outdated() -> bool:
 	var check := new()
-	check.install(installed_agents(), rules_enabled(), true)
+	check.install(installed_agents(), rules_enabled(), is_shared(), true)
 	return not check.written.is_empty()
 
 
-func install(agents: PackedStringArray, rules := true, dry_run := false) -> void:
+func install(agents: PackedStringArray, rules := true, shared := false, dry_run := false) -> void:
 	_dry_run = dry_run
 	written.clear()
 	warnings.clear()
@@ -61,14 +66,18 @@ func install(agents: PackedStringArray, rules := true, dry_run := false) -> void
 		if not done.has(agent.guidelines):
 			var guidelines := compose_guidelines(info, rules, _runtime_server(agents, agent.guidelines))
 			_edit(agent.guidelines, merge_block.bind(guidelines))
-		_edit(agent.mcp, (merge_toml if agent.mcp.ends_with(".toml") else merge_json).bind(server_command()))
+		# Only Claude Code can expand environment variables with a default value.
+		var server := shared_server_command() if shared and id == "claude" else server_command()
+		_edit(agent.mcp, (merge_toml if agent.mcp.ends_with(".toml") else merge_json).bind(server))
 		if not done.has(agent.skills):
 			installed.append_array(_install_skills(agent.skills, skills, owned))
 		done[agent.guidelines] = true
 		done[agent.skills] = true
+	if shared and "claude" in agents and OS.get_environment("GODOT_PATH").is_empty():
+		warnings.append("Set the GODOT_PATH environment variable to %s, unless the godot command already works in your terminal." % server_command().command)
 	if rules and not dry_run:
 		Rules.write_index()
-	var manifest := JSON.stringify({"agents": agents, "rules": rules, "skills": installed}, "  ", false) + "\n"
+	var manifest := JSON.stringify({"agents": agents, "rules": rules, "shared": shared, "skills": installed}, "  ", false) + "\n"
 	_edit(MANIFEST.trim_prefix("res://"), func(_old: String) -> String: return manifest)
 
 
@@ -82,6 +91,16 @@ static func server_command() -> Dictionary:
 	var root := ProjectSettings.globalize_path("res://")
 	return {"command": godot, "args": ["--headless", "--no-header", "--path", root, "--log-file",
 			root.path_join(".godot/godot_boost/server.log"), "-s", Project.ADDON_DIR + "/server/server.gd"]}
+
+
+## The same command on every computer. The agent expands the variables: GODOT_PATH is set by each
+## person, and TEMP always exists on Windows. The log path has to be absolute, because Godot crashes
+## when a relative one is in a folder that does not exist, such as .godot in a new clone.
+static func shared_server_command() -> Dictionary:
+	var name := str(ProjectSettings.get_setting("application/config/name", "")).to_lower()
+	var slug := RegEx.create_from_string("[^a-z0-9]+").sub(name, "-", true)
+	return {"command": "${GODOT_PATH:-godot}", "args": ["--headless", "--no-header", "--path", ".", "--log-file",
+			"${TEMP:-/tmp}/godot-boost-%s.log" % slug, "-s", Project.ADDON_DIR + "/server/server.gd"]}
 
 
 ## Name that the user gave to the godot-mcp-runtime server in an MCP configuration, or "".

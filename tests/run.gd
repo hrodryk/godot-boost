@@ -238,6 +238,23 @@ func test_z2b_runtime_server_guidelines() -> bool:
 	return true
 
 
+func test_z2c_shared_configuration() -> bool:
+	var original := _read(".mcp.json")
+	_install(["claude", "cursor", "codex", "--shared"])
+	var server: Dictionary = JSON.parse_string(_read(".mcp.json")).mcpServers["godot-boost"]
+	eq(server.command, "${GODOT_PATH:-godot}")
+	has_not(JSON.stringify(server), OS.get_executable_path())
+	has_not(JSON.stringify(server), _game)
+	# The other agents cannot expand these variables.
+	has(_read(".cursor/mcp.json"), OS.get_executable_path())
+	has_not(_read(".codex/config.toml"), "${")
+	# The choice is kept, and installing again changes nothing.
+	has_not(_install([]), "Updated")
+	_install(["claude", "cursor", "codex", "--no-shared"])
+	eq(_read(".mcp.json"), original)
+	return true
+
+
 func test_z3_protocol() -> bool:
 	var server: Dictionary = JSON.parse_string(_read(".mcp.json")).mcpServers["godot-boost"]
 	_client.start(server.command, PackedStringArray(server.args))
@@ -335,6 +352,11 @@ func test_z8b_project_rules() -> bool:
 	for bad: Dictionary in [{"glob": "../x", "title": "t", "note": "n"}, {"glob": "/etc/*", "title": "t", "note": "n"}, {"glob": "a", "title": " ", "note": "n"}]:
 		has(_client.tool("record_rule", bad), "Error:")
 	has(_client.tool("get_rules", {"paths": ["../x.gd"]}), "outside the project")
+	# Recording a rule installs the guidelines again, which must not undo the shared configuration.
+	_install(["claude", "--shared"])
+	has(_client.tool("record_rule", {"glob": "shared/**", "title": "Shared", "note": "Keep it shared."}), "CLAUDE.md")
+	has(_read(".mcp.json"), "${GODOT_PATH:-godot}")
+	_install(["claude", "cursor", "codex", "--no-shared"])
 	return true
 
 

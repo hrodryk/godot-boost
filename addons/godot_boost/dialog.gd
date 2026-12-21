@@ -6,6 +6,7 @@ const Installer := preload("core/installer.gd")
 
 var _boxes: Dictionary[String, CheckBox] = {}
 var _rules := CheckBox.new()
+var _shared := CheckBox.new()
 var _status := Label.new()
 
 
@@ -32,6 +33,9 @@ func _init() -> void:
 	_rules.tooltip_text = "Lets agents record this project's conventions and follow them in later sessions."
 	layout.add_child(HSeparator.new())
 	layout.add_child(_rules)
+	_shared.text = "Share the Claude Code configuration (.mcp.json)"
+	_shared.tooltip_text = "Leaves the paths of this computer out of the file, so you can commit it. Each person sets the GODOT_PATH environment variable."
+	layout.add_child(_shared)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.custom_minimum_size = Vector2(480, 0)
 	layout.add_child(_status)
@@ -46,6 +50,7 @@ func open() -> void:
 	for agent in _boxes:
 		_boxes[agent].button_pressed = agent in selected
 	_rules.button_pressed = Installer.rules_enabled()
+	_shared.button_pressed = Installer.is_shared()
 	ok_button_text = "Update" if installed else "Install"
 	if installed.is_empty():
 		_status.text = "Your own content in these files is kept."
@@ -58,6 +63,7 @@ func open() -> void:
 
 
 func _update_button() -> void:
+	_shared.disabled = not _boxes["claude"].button_pressed
 	get_ok_button().disabled = not _boxes.values().any(func(box: CheckBox) -> bool: return box.button_pressed)
 
 
@@ -67,12 +73,14 @@ func _install() -> void:
 		if _boxes[agent].button_pressed:
 			agents.append(agent)
 	var installer := Installer.new()
-	installer.install(agents, _rules.button_pressed)
+	var shared := _shared.button_pressed and "claude" in agents
+	installer.install(agents, _rules.button_pressed, shared)
 	var lines := PackedStringArray()
 	if installer.written:
 		lines.append("Updated %d files." % installer.written.size())
 		lines.append("Restart your agent to load the changes.")
-		lines.append("The MCP configuration contains paths from this computer, so avoid committing it.")
+		if not shared or agents.size() > 1:
+			lines.append("The MCP configuration%s contains paths from this computer, so avoid committing it." % (" of the other agents" if shared else ""))
 	else:
 		lines.append("Everything was already up to date.")
 	lines.append_array(installer.warnings)

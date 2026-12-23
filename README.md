@@ -50,6 +50,15 @@ With Claude Code and GitHub Copilot you can commit `.mcp.json` instead. This als
 2. On each computer, set the `GODOT_PATH` environment variable to the Godot executable. The dialog shows the path to use. If the `godot` command already works in your terminal, you can skip this step.
 3. Start your agent from the project folder, not from a folder inside it.
 
+### Other MCP servers
+
+When these servers are in your project's MCP configuration, the guidelines also tell agents how to use them together with Godot:
+
+- [godot-mcp-runtime](https://github.com/Erodenn/godot-mcp-runtime), which lets agents see and play the running game.
+- [MCP for Blender](https://github.com/ahujasid/mcp-for-blender), which lets agents make 3D models. Its setup adds it to your user settings. To add it to the project for Claude Code, run `claude mcp add --scope project blender uvx mcp-for-blender`.
+
+Click **Update** after you add or remove one. Servers in your user settings are not detected.
+
 ### Uninstall
 
 Open the Godot Boost dialog, uncheck every agent and click **Uninstall**. Then turn the plugin off and delete `addons/godot_boost`. Unchecking only some agents and clicking **Update** removes what was written for them.

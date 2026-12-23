@@ -116,14 +116,20 @@ func test_guidelines_match_the_version() -> bool:
 	return true
 
 
-func test_runtime_server_detection() -> bool:
+func test_companion_server_detection() -> bool:
+	var runtime := Installer.COMPANIONS["runtime"]
+	var blender := Installer.COMPANIONS["blender"]
 	var json := "{\"mcpServers\": {\"a\": {\"command\": \"x\"}, \"game\": {\"command\": \"npx\", \"args\": [\"-y\", \"godot-mcp-runtime@4\"]}}}"
-	eq(Installer.find_runtime_server(json, false), "game")
-	eq(Installer.find_runtime_server("{\"note\": \"godot-mcp-runtime\"}", false), "")
-	eq(Installer.find_runtime_server("{ godot-mcp-runtime", false), "")
+	eq(Installer.find_server(json, false, runtime), "game")
+	eq(Installer.find_server("{\"note\": \"godot-mcp-runtime\"}", false, runtime), "")
+	eq(Installer.find_server("{ godot-mcp-runtime", false, runtime), "")
 	var toml := "[mcp_servers.a]\ncommand = \"x\"\n\n[mcp_servers.\"my game\"]\ncommand = \"npx\"\nargs = [\"-y\", \"godot-mcp-runtime\"]\n\n[mcp_servers.b]\ncommand = \"y\"\n"
-	eq(Installer.find_runtime_server(toml, true), "my game")
-	eq(Installer.find_runtime_server("# godot-mcp-runtime\n[mcp_servers.a]\ncommand = \"x\"\n", true), "")
+	eq(Installer.find_server(toml, true, runtime), "my game")
+	eq(Installer.find_server("# godot-mcp-runtime\n[mcp_servers.a]\ncommand = \"x\"\n", true, runtime), "")
+	eq(Installer.find_server(json, false, blender), "")
+	for args: String in ["[\"mcp-for-blender\"]", "[\"/c\", \"uvx\", \"blender-mcp\"]", "[\"-m\", \"blender_mcp\"]"]:
+		eq(Installer.find_server("{\"mcpServers\": {\"b3d\": {\"command\": \"x\", \"args\": %s}}}" % args, false, blender), "b3d")
+	eq(Installer.find_server("[mcp_servers.blender]\ncommand = \"uvx\"\nargs = [\"mcp-for-blender\"]\n", true, blender), "blender")
 	return true
 
 
@@ -240,7 +246,7 @@ func test_z2_install_again() -> bool:
 	return true
 
 
-func test_z2b_runtime_server_guidelines() -> bool:
+func test_z2b_companion_server_guidelines() -> bool:
 	has_not(_read("CLAUDE.md"), "## Running game")
 	var original := _read(".mcp.json")
 	var config: Dictionary = JSON.parse_string(original)
@@ -248,12 +254,19 @@ func test_z2b_runtime_server_guidelines() -> bool:
 	_write(".mcp.json", JSON.stringify(config))
 	has(_install([]), "Updated CLAUDE.md")
 	has(_read("CLAUDE.md"), "Use `live` for anything visual")
+	has_not(_read("CLAUDE.md"), "## Blender")
+	config.mcpServers["b3d"] = {"command": "uvx", "args": ["mcp-for-blender"]}
+	_write(".mcp.json", JSON.stringify(config))
+	_install([])
+	has(_read("CLAUDE.md"), "The `b3d` MCP server controls Blender")
+	has(_read("CLAUDE.md"), "Use `live` for anything visual")
 	has_not(_read("CLAUDE.md"), "{{")
 	# Only Claude Code has the server, so the file that Cursor and Codex read stays the same.
 	has_not(_read("AGENTS.md"), "## Running game")
 	_write(".mcp.json", original)
 	_install([])
 	has_not(_read("CLAUDE.md"), "## Running game")
+	has_not(_read("CLAUDE.md"), "## Blender")
 	return true
 
 

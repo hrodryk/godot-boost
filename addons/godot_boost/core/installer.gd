@@ -4,12 +4,13 @@ extends RefCounted
 const Project := preload("project.gd")
 const Rules := preload("rules.gd")
 const MANIFEST := "res://.godot-boost.json"
-## Other MCP servers that the guidelines explain when the project has them, and the package names that
-## identify each one. The key is the name of its guidelines file, and of the placeholder in it.
+## Other MCP servers that the guidelines explain when the project has them, and the package names or
+## addresses that identify each one. The key is the name of its guidelines file, and of the placeholder in it.
 const COMPANIONS: Dictionary[String, Array] = {
 	"runtime": ["godot-mcp-runtime"],
 	# blender-mcp is the former name, and blender_mcp the Python module.
 	"blender": ["mcp-for-blender", "blender-mcp", "blender_mcp"],
+	"linear": ["mcp.linear.app"],
 }
 ## Agents that read this file can also expand environment variables with a default value in it.
 const SHARED_CONFIG := ".mcp.json"
@@ -125,9 +126,9 @@ static func shared_server_command() -> Dictionary:
 			"${TEMP:-/tmp}/godot-boost-%s.log" % slug, "-s", Project.ADDON_DIR + "/server/server.gd"]}
 
 
-## Name that the user gave to the server of one of these packages in an MCP configuration, or "".
-static func find_server(config: String, is_toml: bool, packages: Array) -> String:
-	var matches := func(text: String) -> bool: return packages.any(func(package: String) -> bool: return package in text)
+## Name that the user gave to the server with one of these identifiers in an MCP configuration, or "".
+static func find_server(config: String, is_toml: bool, identifiers: Array) -> String:
+	var matches := func(text: String) -> bool: return identifiers.any(func(identifier: String) -> bool: return identifier in text)
 	if not matches.call(config):
 		return ""
 	if is_toml:

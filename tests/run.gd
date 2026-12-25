@@ -129,6 +129,11 @@ func test_companion_server_detection() -> bool:
 	eq(Installer.find_server(json, false, blender), "")
 	for args: String in ["[\"mcp-for-blender\"]", "[\"/c\", \"uvx\", \"blender-mcp\"]", "[\"-m\", \"blender_mcp\"]"]:
 		eq(Installer.find_server("{\"mcpServers\": {\"b3d\": {\"command\": \"x\", \"args\": %s}}}" % args, false, blender), "b3d")
+	var linear := Installer.COMPANIONS["linear"]
+	eq(Installer.find_server("{\"mcpServers\": {\"tasks\": {\"type\": \"http\", \"url\": \"https://mcp.linear.app/mcp\"}}}", false, linear), "tasks")
+	eq(Installer.find_server("{\"mcpServers\": {\"tasks\": {\"command\": \"npx\", \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.linear.app/mcp/readonly\"]}}}", false, linear), "tasks")
+	eq(Installer.find_server("[mcp_servers.linear]\nurl = \"https://mcp.linear.app/mcp\"\n", true, linear), "linear")
+	eq(Installer.find_server(json, false, linear), "")
 	eq(Installer.find_server("[mcp_servers.blender]\ncommand = \"uvx\"\nargs = [\"mcp-for-blender\"]\n", true, blender), "blender")
 	return true
 
@@ -255,10 +260,13 @@ func test_z2b_companion_server_guidelines() -> bool:
 	has(_install([]), "Updated CLAUDE.md")
 	has(_read("CLAUDE.md"), "Use `live` for anything visual")
 	has_not(_read("CLAUDE.md"), "## Blender")
+	has_not(_read("CLAUDE.md"), "## Linear")
+	config.mcpServers["tasks"] = {"type": "http", "url": "https://mcp.linear.app/mcp"}
 	config.mcpServers["b3d"] = {"command": "uvx", "args": ["mcp-for-blender"]}
 	_write(".mcp.json", JSON.stringify(config))
 	_install([])
 	has(_read("CLAUDE.md"), "The `b3d` MCP server controls Blender")
+	has(_read("CLAUDE.md"), "The `tasks` MCP server gives access")
 	has(_read("CLAUDE.md"), "Use `live` for anything visual")
 	has_not(_read("CLAUDE.md"), "{{")
 	# Only Claude Code has the server, so the file that Cursor and Codex read stays the same.
@@ -267,6 +275,7 @@ func test_z2b_companion_server_guidelines() -> bool:
 	_install([])
 	has_not(_read("CLAUDE.md"), "## Running game")
 	has_not(_read("CLAUDE.md"), "## Blender")
+	has_not(_read("CLAUDE.md"), "## Linear")
 	return true
 
 

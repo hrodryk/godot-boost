@@ -56,6 +56,7 @@ When these servers are in your project's MCP configuration, the guidelines also 
 
 - [godot-mcp-runtime](https://github.com/Erodenn/godot-mcp-runtime), which lets agents see and play the running game.
 - [MCP for Blender](https://github.com/ahujasid/mcp-for-blender), which lets agents make 3D models. Its setup adds it to your user settings. To add it to the project for Claude Code, run `claude mcp add --scope project blender uvx mcp-for-blender`.
+- [Linear](https://linear.app/docs/mcp), which lets agents read and update your team's issues. For Claude Code, run `claude mcp add --scope project --transport http linear https://mcp.linear.app/mcp`.
 
 Click **Update** after you add or remove one. Servers in your user settings are not detected.
 

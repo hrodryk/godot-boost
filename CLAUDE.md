@@ -109,5 +109,7 @@ This project records its own conventions in `.ai/rules`. They take precedence ov
 - When the user corrects you, or states a convention that should last, record it with `record_rule`: a glob for the files it covers, a short title, and the rule in one or two sentences. Do not record one-off requests, secrets, or anything these guidelines already say.
 - To propose rules from the existing code, use the `godot-infer-conventions` skill.
 
-No rules have been recorded yet.
+Recorded rules:
+
+- `addons/godot_boost/{guidelines,skills}/**`: Generic guidance (`.ai/rules/generic-guidance.md`)
 </godot-boost-guidelines>

@@ -294,7 +294,7 @@ func test_docs_search() -> bool:
 ## Every engine class and member named in the guidelines and skills must exist.
 func _check_documented_apis(docs: Docs) -> void:
 	var files := PackedStringArray()
-	for dir in ["guidelines", "skills/godot-gut-testing", "skills/godot-performance", "skills/godot-scenes-and-signals"]:
+	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-gut-testing", "skills/godot-performance", "skills/godot-scenes-and-signals"]:
 		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
 			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
 	var ignored := ["GutTest", "PascalCase"]
@@ -560,6 +560,37 @@ func test_z8c_rules_can_be_turned_off() -> bool:
 	_install(["--rules"])
 	has(_read("CLAUDE.md"), "Scene scripts (`.ai/rules/scene-scripts.md`)")
 	eq(_client.request("tools/list").result.tools.size(), 9)
+	return true
+
+
+func test_z7b_greybox_skill_examples() -> bool:
+	# The level, scripts and check in the skill must work together exactly as written there.
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-3d-greybox/SKILL.md")
+	var blocks: Array = RegEx.create_from_string("(?s)```(?:gdscript)?\\n(.+?)\\n```").search_all(skill).map(
+			func(m: RegExMatch) -> String: return m.get_string(1) + "\n")
+	var find := func(start: String) -> String:
+		var index := blocks.find_custom(func(b: String) -> bool: return start in b)
+		return blocks[index] if index != -1 else ""
+	var level: String = find.call("[gd_scene")
+	var probe: String = find.call("var level_path")
+	_write("levels/block.gd", find.call("class_name Block"))
+	_write("levels/level_navigation.gd", find.call("class_name LevelNavigation"))
+	_write("levels/block.tscn", "[gd_scene format=3]\n[ext_resource type=\"Script\" path=\"res://levels/block.gd\" id=\"1\"]\n[node name=\"Block\" type=\"StaticBody3D\"]\nscript = ExtResource(\"1\")\n[node name=\"MeshInstance3D\" type=\"MeshInstance3D\" parent=\".\"]\n[node name=\"CollisionShape3D\" type=\"CollisionShape3D\" parent=\".\"]\n")
+	_write("levels/level.tscn", level)
+	has(_client.tool("check_scripts", {"paths": ["levels"]}), "OK: 2 script")
+	var output := _client.tool("run_gdscript", {"code": probe})
+	has(output, "Reachable, 11.")
+	# The opening is the only tight place: 2 wide and 2.5 high.
+	has(output, "2.0 wide, 2.5 high")
+	has_not(output, "ERROR")
+	has_not(output, "WARNING")
+	# The navigation script finds the blocks below it.
+	eq(_client.tool("run_gdscript", {"code": "var region := LevelNavigation.new()\nregion.navigation_mesh = NavigationMesh.new()\nregion.navigation_mesh.geometry_parsed_geometry_type = 1\nregion.add_child(load(\"res://levels/level.tscn\").instantiate())\nadd_child(region)\nreturn region.navigation_mesh.get_polygon_count() > 0"}), "=> true")
+	# A block in the opening closes the way.
+	_write("levels/level.tscn", level.replace("0, 3.25, -5)\nsize = Vector3(2, 1.5, 0.5)", "0, 2, -5)\nsize = Vector3(2, 4, 0.5)"))
+	has(_client.tool("run_gdscript", {"code": probe}), "NOT REACHABLE on the ground.")
+	print("    ", output.replace("\n", "\n    "))
+	_remove(_game.path_join("levels"))
 	return true
 
 

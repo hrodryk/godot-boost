@@ -109,6 +109,7 @@ You can edit or delete rule files by hand. Click **Update** in the Godot Boost d
 ## Skills
 
 - `godot-scenes-and-signals`
+- `godot-3d-greybox`, for building and checking 3D levels made of simple blocks
 - `godot-performance`
 - `godot-gut-testing`, installed only if the project has the [GUT](https://github.com/bitwes/Gut) addon
 - `godot-infer-conventions`, which proposes project rules from your code

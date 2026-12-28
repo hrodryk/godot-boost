@@ -1,6 +1,6 @@
 ---
 name: godot-performance
-description: Find and fix performance problems in Godot games. Use for low FPS, stutter, slow loading, high memory or node counts, many enemies or bullets, draw calls, or when optimizing _process and physics code.
+description: Find and fix performance problems in Godot games. Use for low FPS, stutter, slow loading, high memory or node counts, many objects at once, draw calls, or when optimizing _process and physics code.
 ---
 
 # Performance
@@ -44,7 +44,7 @@ Read live counters with `Performance.get_monitor(Performance.OBJECT_NODE_COUNT)`
 
 - Draw many copies of one mesh with `MultiMeshInstance2D` or `MultiMeshInstance3D`.
 - Pool objects only if a measurement shows that creating them is slow.
-- For thousands of simple bullets, use one manager that moves them in an array and draws them together, instead of one node each.
+- For thousands of simple moving objects, use one manager that moves them in an array and draws them together, instead of one node each.
 
 ## 4. Physics
 

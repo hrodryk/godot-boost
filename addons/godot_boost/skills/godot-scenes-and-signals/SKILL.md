@@ -7,7 +7,7 @@ description: Structure Godot scenes and connect nodes with signals. Use when cre
 
 ## Before you start
 
-1. Run `scene_tree` on the scene, and on any scene it instances.
+1. Run `scene_tree` on the scene. Add `expand` to see inside the scenes it instances, `layout` for positions and sizes, and `node` to show one branch of a large scene.
 2. Run `project_info` with section `classes` to find existing base classes and signals.
 
 ## Choose how nodes communicate

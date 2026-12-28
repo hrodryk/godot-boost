@@ -67,13 +67,22 @@ assert_called(weapon, "get_damage")
 
 ## Run
 
+Use the `run_tests` tool of the `godot-boost` server. It reports only the failures, and names the scripts that did not run. Pass `paths` or `filter` while you work on one thing, and run everything at the end.
+
+Without the tool, or to see the whole output:
+
 ```sh
-godot --headless --path . -s res://addons/gut/gut_cmdln.gd -gdir=res://test -ginclude_subdirs -gexit
+godot --headless --fixed-fps 60 --path . -s res://addons/gut/gut_cmdln.gd -gdir=res://test -ginclude_subdirs -gexit
 ```
 
-Add `-gselect=test_health` to run one file, or `-gunit_test_name=test_damage` to run matching tests. `project_info` shows the path of the Godot executable if `godot` is not on the PATH.
+- Keep `--fixed-fps 60`. It simulates the same frames without waiting for the clock, so tests that wait for physics or time finish many times faster. Leave it out only for tests that depend on real time, such as those that compare `Time.get_ticks_msec()` or wait for a thread or the network.
+- Add `-gselect=test_health` to run one file, or `-gunit_test_name=test_damage` to run matching tests.
+- `project_info` shows the path of the Godot executable if `godot` is not on the PATH.
+- GUT skips a script that does not compile, and can still report success. Run `check_scripts` on the tests first, and confirm that the number of tests that ran is what you expect.
 
-A script that does not compile is skipped, so run `check_scripts` on the tests first and confirm that the number of tests that ran is what you expect.
+## A test that fails only sometimes
+
+Run it with `run_tests` and `repeat`, for example 20 times. The result says in how many runs it failed, and with which values. After a fix, repeat it at least as many times, because one passing run proves nothing. Look first for random numbers without a seed, work that finishes on another thread, such as baking navigation, and state left by an earlier test. Do not hide the problem with a looser assert or a longer wait before you know the cause.
 
 ## Fixing a bug
 

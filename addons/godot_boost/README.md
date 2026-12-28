@@ -69,9 +69,10 @@ Your own content stays, including the project rules in `.ai/rules`.
 |---|---|
 | `project_info` | Version, autoloads, input actions, layers, addons, scenes, classes and their signals |
 | `search_docs` | Searches the class reference of your Godot version, offline |
-| `scene_tree` | Shows a scene's nodes, scripts, groups, instances and signal connections |
+| `scene_tree` | Shows a scene's nodes, scripts, groups, instances and signal connections, including what it inherits. Can add positions and sizes, and the inside of instances |
 | `check_scripts` | Compiles scripts and reports errors with file and line |
 | `run_project` | Runs the game or a scene for a few seconds and summarizes its errors |
+| `run_tests` | Runs the project's [GUT](https://github.com/bitwes/Gut) tests and reports what failed. Can repeat them to find unstable tests. Offered only if the project has GUT |
 | `read_logs` | Reads the game's logs, including runs started from the editor |
 | `run_gdscript` | Runs a piece of GDScript inside the project |
 | `get_rules` | Returns the project rules for the files an agent is about to edit |
@@ -115,7 +116,7 @@ The addon removes itself from exported games while the plugin is enabled.
 
 ## Security
 
-`run_gdscript`, `run_project` and `check_scripts` run code from your project, or written by the agent, with your user's permissions. Autoloads start too, so code that writes to `user://` on startup will do so. Keep your agent's approval prompts on for these tools if that is a concern.
+`run_gdscript`, `run_project`, `run_tests` and `check_scripts` run code from your project, or written by the agent, with your user's permissions. Autoloads start too, so code that writes to `user://` on startup will do so. Keep your agent's approval prompts on for these tools if that is a concern.
 
 ## Limits
 

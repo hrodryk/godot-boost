@@ -181,7 +181,8 @@ static func compose_guidelines(info: Dictionary, rules := true, companions: Dict
 	if not info.addons.is_empty():
 		var lines := PackedStringArray(["## Installed addons", "", "Prefer these over writing your own equivalent. Read their source for the API, and do not edit them.", ""])
 		for a: Dictionary in info.addons:
-			lines.append("- %s %s (`addons/%s`)" % [a.name, a.version, a.dir])
+			var usage := ". Run the tests with the `run_tests` tool." if a.dir == "gut" else ""
+			lines.append("- %s %s (`addons/%s`)%s" % [a.name, a.version, a.dir, usage])
 		parts.append("\n".join(lines))
 	if rules:
 		var recorded := Rules.summary()

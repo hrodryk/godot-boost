@@ -10,6 +10,7 @@ const Project := preload("res://addons/godot_boost/core/project.gd")
 const Tools := preload("res://addons/godot_boost/core/tools.gd")
 const Docs := preload("res://addons/godot_boost/core/docs.gd")
 const Rules := preload("res://addons/godot_boost/core/rules.gd")
+const Gut := preload("res://addons/godot_boost/core/gut.gd")
 const McpClient := preload("mcp_client.gd")
 
 var _failures := 0
@@ -168,6 +169,100 @@ func test_uninstall_edits() -> bool:
 	var own_toml := "model = \"x\"\n\n[mcp_servers.b]\ncommand = \"y\"\n"
 	eq(Installer.remove_toml(Installer.merge_toml(own_toml, server)), own_toml)
 	eq(Installer.remove_toml(own_toml), own_toml)
+	return true
+
+
+func test_gut_report() -> bool:
+	# From GUT 9.6.1.
+	var output := """---  GUT  ---
+SCRIPT ERROR: Parse Error: Function "nope()" not found in base self.
+   at: GDScript::reload (res://t/test_broken.gd:3)
+   GDScript backtrace (most recent call first):
+       [0] add_script (res://addons/gut/gut.gd:1070)
+ERROR: Failed to load script "res://t/test_broken.gd" with error "Parse error".
+   at: load (modules/gdscript/gdscript.cpp:2907)
+
+
+res://t/test_bad.gd
+* test_two
+    [Failed]:  [1] expected to equal [2]:  first
+      at line 3
+    [Failed] 
+      at line 4
+* test_null
+SCRIPT ERROR: Cannot call method 'get_name' on a null value.
+   at: test_null (res://t/test_bad.gd:7)
+   GDScript backtrace (most recent call first):
+       [0] test_null (res://t/test_bad.gd:7)
+       [1] _run_test (res://addons/gut/gut.gd:622)
+    [Failed]:  Unexpected Errors:
+    [1] <engine-2>Cannot call method 'get_name' on a null value.
+      at line -1
+* test_nothing
+    [Risky]:  test_nothing did not assert
+* test_later
+    [Pending]:  later
+* test_ok
+    --- Awaiting 1.0 seconds  ---
+2/5 passed.
+
+
+res://t/test_bad.gd.TestInner
+* before_all
+    [Failed]:  setup
+      at line 25
+* test_params<parameterized>
+    - params[0](1)
+1/1 passed.
+
+
+res://t/test_bad.gd.TestSkipped
+    - [Script skipped]:  not today
+"""
+	var ending := "\n==============================================\n= Run Summary\n=====\n\nres://t/test_other.gd\n- test_two\n    [Failed]:  x\n"
+	var scripts := PackedStringArray(["res://t/test_bad.gd", "res://t/test_broken.gd"])
+	var text := Gut.report({"output": output + ending, "exit_code": 1, "timed_out": false}, scripts, "", 9)
+	for expected in [
+		"FAILED: 2 passed, 3 failed, 1 pending, 1 without asserts, in 1 of 2 script(s).",
+		"have no tests:\n- res://t/test_broken.gd\nERROR res://t/test_broken.gd:3: Parse Error: Function \"nope()\"",
+		"res://t/test_bad.gd: test_two\n  [1] expected to equal [2]:  first\n    at line 3\n  (assert without a message)\n    at line 4\n",
+		"  ERROR res://t/test_bad.gd:7: Cannot call method", "res://t/test_bad.gd.TestInner: before_all\n  setup",
+		"Pending:\n- res://t/test_bad.gd: test_later", "Without asserts:\n- res://t/test_bad.gd: test_nothing", "TestSkipped: not today",
+	]:
+		has(text, expected)
+	for hidden in ["addons/gut", "line -1", "Failed to load script", "test_other", "Awaiting"]:
+		has_not(text, hidden)
+
+	# A script that did not load makes the run incomplete, even when GUT reports success.
+	var passing := "res://t/test_a.gd\n* test_one\n* test_two\n"
+	var both := PackedStringArray(["res://t/test_a.gd", "res://t/test_b.gd"])
+	eq(Gut.report({"output": passing + ending, "exit_code": 0, "timed_out": false}, both.slice(0, 1), "", 9), "OK: 2 passed, 0 failed, in 1 of 1 script(s).")
+	has(Gut.report({"output": passing + ending, "exit_code": 0, "timed_out": false}, both, "", 9), "INCOMPLETE: some scripts did not run. 2 passed")
+	# The test that was running when the time ran out did not pass.
+	has(Gut.report({"output": passing, "exit_code": -1, "timed_out": true}, both.slice(0, 1), "", 9),
+			"INCOMPLETE: the tests stopped after 9s. The last test to start was test_two in res://t/test_a.gd. Up to there: 1 passed, 0 failed")
+	eq(Gut.report({"output": "res://t/test_a.gd\n\n[ERROR]:  Nothing was run.\n", "exit_code": 0, "timed_out": false}, both.slice(0, 1), "zzz", 9),
+			"Error: No test ran because no name contains \"zzz\".")
+	return true
+
+
+func test_repeated_gut_report() -> bool:
+	var end := "= Run Summary\n"
+	var good := {"output": "res://t/test_a.gd\n* test_one\n* test_two\n" + end, "exit_code": 0, "timed_out": false}
+	var bad := func(value: int) -> Dictionary:
+		return {"output": "res://t/test_a.gd\n* test_one\n    [Failed]:  got %d\n      at line 3\n* test_two\n%s" % [value, end], "exit_code": 1, "timed_out": false}
+	var slow := {"output": "res://t/test_a.gd\n* test_one\n", "exit_code": -1, "timed_out": true}
+	var scripts := PackedStringArray(["res://t/test_a.gd"])
+	var report := func(results: Array[Dictionary], wanted: int) -> String: return Gut.report_repeated(results, scripts, "", 9, wanted)
+	eq(report.call([good, good] as Array[Dictionary], 2), "OK: 2 of 2 run(s) passed, with 2 test(s) each.")
+	eq(report.call([good, bad.call(1), bad.call(2), bad.call(1)] as Array[Dictionary], 4),
+			"UNSTABLE: 1 of 4 run(s) passed, with 2 test(s) each.\n\nres://t/test_a.gd: test_one\n  Failed in 3 of 4 runs. Different failures:\n  got 1\n    at line 3\n  got 2\n    at line 3")
+	has(report.call([bad.call(1), bad.call(1)] as Array[Dictionary], 2), "FAILED: 0 of 2 run(s) passed")
+	has(report.call([good, slow] as Array[Dictionary], 5), "Only 1 of the 5 runs finished in 9s.")
+	has(report.call([slow] as Array[Dictionary], 5), "INCOMPLETE: the tests stopped after 9s. The last test to start was test_one")
+	# A crash counts against the test that was running.
+	var crash := {"output": slow.output, "exit_code": 139, "timed_out": false}
+	has(report.call([good, crash] as Array[Dictionary], 2), "Failed in 1 of 2 runs.\n  The run ended during this test, with exit code 139.")
 	return true
 
 
@@ -366,6 +461,33 @@ func test_z5_scene_tree() -> bool:
 		has(tree, expected)
 	has_not(tree, "\n  Fake")
 	has(_client.tool("scene_tree", {"path": "../x.tscn"}), "outside the project")
+
+	_write("rooms/block.tscn", "[gd_scene format=3]\n[sub_resource type=\"BoxShape3D\" id=\"s\"]\nsize = Vector3(1, 2, 1)\n[node name=\"Block\" type=\"StaticBody3D\" groups=[\"solid\"]]\n[node name=\"Shape\" type=\"CollisionShape3D\" parent=\".\"]\ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)\nshape = SubResource(\"s\")\n")
+	_write("rooms/base.tscn", "[gd_scene format=3]\n[ext_resource type=\"PackedScene\" path=\"res://rooms/block.tscn\" id=\"1\"]\n[node name=\"Base\" type=\"Node3D\"]\n[node name=\"Room\" type=\"Node3D\" parent=\".\"]\ntransform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 10, 0, 0)\n[node name=\"Wall\" parent=\"Room\" instance=ExtResource(\"1\")]\ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 5)\nsize = Vector3(4, 2.5, 1)\n[node name=\"Lamp\" type=\"OmniLight3D\" parent=\".\"]\n[connection signal=\"ready\" from=\"Lamp\" to=\".\" method=\"_on_lamp\"]\n")
+	_write("rooms/child.tscn", "[gd_scene format=3]\n[ext_resource type=\"PackedScene\" path=\"res://rooms/base.tscn\" id=\"1\"]\n[node name=\"Child\" instance=ExtResource(\"1\")]\n[node name=\"Lamp\" parent=\".\"]\ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3, 0)\n[node name=\"Own\" type=\"Node3D\" parent=\"Room\"]\n")
+	eq(_client.tool("scene_tree", {"path": "rooms/child.tscn"}), "\n".join([
+		"res://rooms/child.tscn", "Child (inherits res://rooms/base.tscn)", "  Room (Node3D) [inherited]",
+		"    Wall (instance of res://rooms/block.tscn) [inherited] groups=solid", "    Own (Node3D)",
+		"  Lamp (OmniLight3D) [inherited, changed here]", "", "Signal connections:", "Lamp.ready -> Child._on_lamp()",
+	]))
+	var layout := _client.tool("scene_tree", {"path": "rooms/child.tscn", "layout": true, "expand": true})
+	for expected in [
+		"Room (Node3D) [inherited] at (10, 0, 0) rotation (0, 90, 0)\n",
+		"groups=solid at (0, 0, 5) scene (15, 0, 0) size=(4, 2.5, 1)\n",
+		"      Shape (CollisionShape3D) [inherited] at (0, 1, 0) scene (15, 1, 0) shape=<BoxShape3D size=(1, 2, 1)>\n",
+		"[inherited, changed here] at (0, 3, 0)",
+	]:
+		has(layout, expected)
+	var branch := _client.tool("scene_tree", {"path": "rooms/child.tscn", "layout": true, "node": "Room/Wall"})
+	has(branch, "res://rooms/child.tscn > Room/Wall\n")
+	has(branch, "\nWall (instance of res://rooms/block.tscn) [inherited] groups=solid at (0, 0, 5) scene (15, 0, 0)")
+	has_not(branch, "Lamp")
+	has(_client.tool("scene_tree", {"path": "rooms/child.tscn", "node": "Nope"}), "The root has: Room, Lamp")
+	has(_client.tool("scene_tree", {"path": "scenes/main.tscn", "layout": true}), "groups=players,living things at (4, 8)\n")
+	# A scene that contains itself must not hang the server.
+	_write("rooms/loop.tscn", "[gd_scene format=3]\n[ext_resource type=\"PackedScene\" path=\"res://rooms/loop.tscn\" id=\"1\"]\n[node name=\"Loop\" type=\"Node3D\"]\n[node name=\"Again\" parent=\".\" instance=ExtResource(\"1\")]\n")
+	has(_client.tool("scene_tree", {"path": "rooms/loop.tscn", "expand": true}), "Again (instance of res://rooms/loop.tscn)")
+	_remove(_game.path_join("rooms"))
 	return true
 
 
@@ -438,6 +560,43 @@ func test_z8c_rules_can_be_turned_off() -> bool:
 	_install(["--rules"])
 	has(_read("CLAUDE.md"), "Scene scripts (`.ai/rules/scene-scripts.md`)")
 	eq(_client.request("tools/list").result.tools.size(), 9)
+	return true
+
+
+func test_z8d_run_tests() -> bool:
+	# Without GUT, the tool is not offered.
+	has(_client.tool("run_tests"), "Unknown tool")
+	# Stands in for GUT, which is not part of this repository. It prints what it was asked to run.
+	_write("addons/gut/gut_cmdln.gd", """extends SceneTree
+func _init() -> void:
+	var path := ""
+	for argument in OS.get_cmdline_args():
+		if argument.begins_with("-gconfig="):
+			path = argument.trim_prefix("-gconfig=")
+	var config: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	for script: String in config.tests:
+		print("\\n", script, "\\n* test_one\\n    [Failed]:  ", config.unit_test_name, "|", config.pre_run_script, "|", config.dirs, "\\n      at line 3")
+	print("= Run Summary")
+	quit(1)
+""")
+	eq(_client.request("tools/list").result.tools.size(), 10)
+	has(_client.tool("run_tests"), "Error: No test scripts found.")
+	_write("checks/test_a.gd", "extends Node\n")
+	_write("checks/helper.gd", "extends Node\n")
+	_write("checks/deep/test_b.gd", "extends Node\n")
+	_write(".gutconfig.json", "{\"dirs\": [\"res://checks\"], \"pre_run_script\": \"res://pre.gd\"}")
+	var output := _client.tool("run_tests", {"filter": "one"})
+	has(output, "FAILED: 0 passed, 1 failed, in 1 of 1 script(s).")
+	has(output, "res://checks/test_a.gd: test_one\n  one|res://pre.gd|[]\n    at line 3")
+	# A folder passed by hand includes the ones inside it.
+	has(_client.tool("run_tests", {"paths": ["checks"]}), "in 2 of 2 script(s)")
+	has(_client.tool("run_tests", {"paths": ["checks/deep/test_b.gd"]}), "in 1 of 1 script(s)")
+	has(_client.tool("run_tests", {"repeat": 3}), "Failed in 3 of 3 runs.")
+	has(_client.tool("run_tests", {"paths": ["missing.gd"]}), "Error: Not a GDScript file")
+	has(_client.tool("run_tests", {"paths": ["../x"]}), "outside the project")
+	_write(".gutconfig.json", "{ nope")
+	has(_client.tool("run_tests"), "Error: .gutconfig.json is not valid JSON")
+	_remove(_game.path_join("addons/gut"))
 	return true
 
 

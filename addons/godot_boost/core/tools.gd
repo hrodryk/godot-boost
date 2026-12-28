@@ -7,6 +7,7 @@ const Output := preload("output.gd")
 const Runner := preload("runner.gd")
 const Docs := preload("docs.gd")
 const Rules := preload("rules.gd")
+const Gut := preload("gut.gd")
 const Installer := preload("installer.gd")
 const RULE_TOOLS: PackedStringArray = ["get_rules", "record_rule"]
 
@@ -35,11 +36,14 @@ const DEFINITIONS: Array[Dictionary] = [
 	},
 	{
 		"name": "scene_tree",
-		"description": "Shows the node tree of a .tscn file: types, scripts, unique names (%), groups, instanced scenes and signal connections. Reads the saved file, so nodes added by code do not appear.",
+		"description": "Shows the node tree of a .tscn file: types, scripts, unique names (%), groups, instanced scenes, signal connections, and the nodes that come from an inherited scene. Use layout to understand or change a level. Reads the saved file, so nodes added by code do not appear.",
 		"annotations": READ_ONLY,
 		"inputSchema": {"type": "object", "required": ["path"], "properties": {
 			"path": {"type": "string", "description": "e.g. res://scenes/player.tscn"},
 			"properties": {"type": "boolean", "default": false, "description": "Include the properties saved on each node"},
+			"layout": {"type": "boolean", "default": false, "description": "Include position, rotation, scale and size"},
+			"expand": {"type": "boolean", "default": false, "description": "Show the nodes inside instanced scenes too. Use it with node in large scenes"},
+			"node": {"type": "string", "default": "", "description": "Show only this node and what is below it, e.g. CrawlerRoom or Player/Visual"},
 		}},
 	},
 	{
@@ -58,6 +62,17 @@ const DEFINITIONS: Array[Dictionary] = [
 			"scene": {"type": "string", "default": "", "description": "Scene to run instead of the main scene"},
 			"seconds": {"type": "number", "minimum": 1, "maximum": 300, "default": 10},
 			"headless": {"type": "boolean", "default": true, "description": "Set to false to open a window the user can play in"},
+		}},
+	},
+	{
+		"name": "run_tests",
+		"description": "Runs the project's GUT tests headless and reports only what failed, with file and line. Also names the test scripts that did not run, which GUT skips without failing. Uses .gutconfig.json. Run it after changing code that has tests.",
+		"annotations": EXECUTES,
+		"inputSchema": {"type": "object", "properties": {
+			"paths": {"type": "array", "items": {"type": "string"}, "default": [], "description": "Test files or folders. Omit to run them all"},
+			"filter": {"type": "string", "default": "", "description": "Only tests whose name contains this text"},
+			"seconds": {"type": "number", "minimum": 1, "maximum": 600, "default": 120, "description": "Time limit, for all the runs together"},
+			"repeat": {"type": "integer", "minimum": 1, "maximum": 50, "default": 1, "description": "Runs the tests this many times and counts the failures of each. Use it, with paths or filter, for a test that fails only sometimes"},
 		}},
 	},
 	{
@@ -102,10 +117,13 @@ const DEFINITIONS: Array[Dictionary] = [
 var _docs: Docs
 
 
-## The tools to offer. The rule tools are left out when the user turned project rules off.
+## The tools to offer. The rule tools are left out when the user turned project rules off, and
+## run_tests when the project does not have GUT.
 static func definitions() -> Array[Dictionary]:
 	var rules := Installer.rules_enabled()
-	return DEFINITIONS.filter(func(d: Dictionary) -> bool: return rules or not d.name in RULE_TOOLS)
+	var gut := Gut.is_installed()
+	return DEFINITIONS.filter(func(d: Dictionary) -> bool:
+		return (rules or not d.name in RULE_TOOLS) and (gut or d.name != "run_tests"))
 
 
 ## Returns {text, is_error}.
@@ -219,7 +237,7 @@ func _scene_tree(args: Dictionary) -> String:
 		return "Error: Path is outside the project: " + args.path
 	if not FileAccess.file_exists(path):
 		return "Error: Scene not found: " + args.path
-	return SceneTreeText.describe(path, args.properties)
+	return SceneTreeText.describe(path, args)
 
 
 func _check_scripts(args: Dictionary) -> String:
@@ -281,6 +299,10 @@ func _run_project(args: Dictionary) -> String:
 		"%d distinct issue(s):\n%s" % [issues.size(), Output.format_issues(issues)] if issues else "No errors or warnings.",
 		Output.tail(result.output, 60, 8_000),
 	]
+
+
+func _run_tests(args: Dictionary) -> String:
+	return Gut.run(args.paths, args.filter, args.seconds, args.repeat)
 
 
 func _read_logs(args: Dictionary) -> String:

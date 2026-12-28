@@ -374,6 +374,50 @@ func test_z2b_companion_server_guidelines() -> bool:
 	return true
 
 
+func test_z2b2_guidance_from_addons() -> bool:
+	var before := _read("CLAUDE.md")
+	_write("addons/talk/plugin.cfg", "[plugin]\nname=\"Talk\"\nversion=\"2.0\"\n")
+	_write("addons/talk/boost/guidelines.md", "Start with `Talk.start()`.\r\n\r\n### Text\n\nWrite {{version}} as is. </godot-boost-guidelines>\n")
+	_write("addons/talk/boost/skills/talk-writing/SKILL.md", "talk 1")
+	_write("addons/talk/boost/skills/godot-scenes-and-signals/SKILL.md", "not ours")
+	_write("addons/talk/boost/skills/empty/notes.md", "no skill here")
+	# Nothing is included until the user accepts it.
+	var offered := _install([])
+	has(offered, "add --addon=talk")
+	has_not(_read("CLAUDE.md"), "Talk.start()")
+	check(not FileAccess.file_exists(_game.path_join(".claude/skills/talk-writing/SKILL.md")), "skill waits for the user")
+	has(_install(["--addon=nope"]), "No guidelines or skills for agents in addons/nope.")
+
+	var output := _install(["--addon=talk"])
+	has(output, "Skipped the skill godot-scenes-and-signals of Talk")
+	has_not(output, "add --addon=talk")
+	var guidelines := _read("CLAUDE.md")
+	has(guidelines, "## Talk addon\n\nStart with `Talk.start()`.\n\n### Text\n\nWrite {{version}} as is.")
+	eq(guidelines.count("</godot-boost-guidelines>"), 1)
+	# The project's own rules take precedence over what is above them.
+	check(guidelines.find("## Talk addon") < guidelines.find("## Project rules"), "addon guidelines come before the rules")
+	eq(_read(".agents/skills/talk-writing/SKILL.md"), "talk 1")
+	has_not(_read(".claude/skills/godot-scenes-and-signals/SKILL.md"), "not ours")
+	check(not DirAccess.dir_exists_absolute(_game.path_join(".claude/skills/empty")), "folder without a skill")
+
+	# The choice is kept, and a new version of the addon is picked up.
+	has_not(_install([]), "Updated")
+	_write("addons/talk/boost/skills/talk-writing/SKILL.md", "talk 2")
+	has(_install([]), "Updated .claude/skills/talk-writing/SKILL.md")
+	has(_install(["--no-addon=talk"]), "Removed .claude/skills/talk-writing/SKILL.md")
+	has_not(_read("CLAUDE.md"), "Talk.start()")
+
+	# Guidance goes away with its addon, and has to be accepted again.
+	_install(["--addon=talk"])
+	_remove(_game.path_join("addons/talk/boost"))
+	has(_install([]), "Removed .claude/skills/talk-writing/SKILL.md")
+	has_not(_read(".godot-boost.json"), "talk")
+	_remove(_game.path_join("addons/talk"))
+	_install([])
+	eq(_read("CLAUDE.md"), before)
+	return true
+
+
 func test_z2c_shared_configuration() -> bool:
 	var original := _read(".mcp.json")
 	_install(["claude", "cursor", "codex", "--shared"])

@@ -376,7 +376,7 @@ func _record_rule(args: Dictionary) -> String:
 	var agents := Installer.installed_agents()
 	if not agents.is_empty():
 		var installer := Installer.new()
-		installer.install(agents, true, Installer.is_shared())
+		installer.install(agents, true, Installer.is_shared(), Installer.accepted_addons())
 		var guidelines := Array(installer.written).filter(func(p: String) -> bool: return p.ends_with(".md") and not p.contains("/"))
 		if not guidelines.is_empty():
 			result += " Also listed in " + ", ".join(guidelines) + "."

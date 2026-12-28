@@ -114,6 +114,26 @@ You can edit or delete rule files by hand. Click **Update** in the Godot Boost d
 - `godot-gut-testing`, installed only if the project has the [GUT](https://github.com/bitwes/Gut) addon
 - `godot-infer-conventions`, which proposes project rules from your code
 
+## Guidance from other addons
+
+Other addons can ship guidelines and skills for agents. The dialog lists the addons that do. They start unchecked, because your agents will follow that text: read it in the addon's `boost` folder before you include it. After you update one of these addons, click **Update**.
+
+If you make an addon, add a `boost` folder to it:
+
+```
+addons/your_addon/
+  boost/
+    guidelines.md
+    skills/
+      your-addon-topic/
+        SKILL.md
+```
+
+Both parts are optional.
+
+- `guidelines.md` is always in the agent's context, so keep it short: what to use, and the mistakes to avoid. It goes under a heading with your addon's name, so start your own headings at `###`.
+- Use a skill for longer instructions that only some tasks need. Start its name with your addon's name. Only `SKILL.md` is copied, so refer to other files by their full path, such as `res://addons/your_addon/boost/example.gd`.
+
 ## Exported games
 
 The addon removes itself from exported games while the plugin is enabled.
@@ -142,7 +162,7 @@ To install without the editor, for example in a script:
 godot --headless --path <project> -s res://addons/godot_boost/server/install.gd -- claude copilot cursor codex gemini
 ```
 
-Agents that were installed before and are not in the list are removed. Use `--uninstall` instead of a list to remove everything. Add `--no-rules` to turn project rules off, or `--shared` for a `.mcp.json` that can be committed.
+Agents that were installed before and are not in the list are removed. Use `--uninstall` instead of a list to remove everything. Add `--no-rules` to turn project rules off, `--shared` for a `.mcp.json` that can be committed, or `--addon=<folder>` to include the guidance that another addon ships.
 
 Guidelines are in `addons/godot_boost/guidelines`: `core.md`, `gdscript.md`, and one file per Godot version, named `4.x.md`. A project gets every version file up to its own.
 

@@ -2,9 +2,12 @@
 extends ConfirmationDialog
 ## Lets the user choose agents and install Godot Boost for them.
 
+const Project := preload("core/project.gd")
 const Installer := preload("core/installer.gd")
 
 var _boxes: Dictionary[String, CheckBox] = {}
+var _addon_boxes: Dictionary[String, CheckBox] = {}
+var _addons := VBoxContainer.new()
 var _rules := CheckBox.new()
 var _shared := CheckBox.new()
 var _status := Label.new()
@@ -37,6 +40,7 @@ func _init() -> void:
 	_shared.text = "Share .mcp.json (Claude Code and GitHub Copilot)"
 	_shared.tooltip_text = "Leaves the paths of this computer out of the file, so you can commit it. Each person sets the GODOT_PATH environment variable."
 	layout.add_child(_shared)
+	layout.add_child(_addons)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.custom_minimum_size = Vector2(480, 0)
 	layout.add_child(_status)
@@ -52,6 +56,7 @@ func open() -> void:
 		_boxes[agent].button_pressed = agent in selected
 	_rules.button_pressed = Installer.rules_enabled()
 	_shared.button_pressed = Installer.is_shared()
+	_list_addons()
 	if installed.is_empty():
 		_idle_text = "Your own content in these files is kept."
 	elif Installer.is_outdated():
@@ -60,6 +65,30 @@ func open() -> void:
 		_idle_text = "Installed and up to date."
 	_update_button()
 	popup_centered()
+
+
+## One checkbox for each addon that ships guidance. They start unchecked: the text instructs the agent.
+func _list_addons() -> void:
+	for child in _addons.get_children():
+		_addons.remove_child(child)
+		child.queue_free()
+	_addon_boxes.clear()
+	var available := Installer.addons_with_guidance(Project.load_info().addons)
+	_addons.visible = not available.is_empty()
+	if available.is_empty():
+		return
+	_addons.add_child(HSeparator.new())
+	var label := Label.new()
+	label.text = "Include the guidelines and skills of these addons?"
+	_addons.add_child(label)
+	var accepted := Installer.accepted_addons()
+	for addon in available:
+		var box := CheckBox.new()
+		box.text = addon.name
+		box.tooltip_text = "Your agents will follow this text. Read it first, in addons/%s/%s." % [addon.dir, Installer.GUIDANCE_DIR]
+		box.button_pressed = addon.dir in accepted
+		_addons.add_child(box)
+		_addon_boxes[addon.dir] = box
 
 
 func _update_button() -> void:
@@ -85,7 +114,8 @@ func _install() -> void:
 	var agents := _selected_agents()
 	var installer := Installer.new()
 	var shared := _shared.button_pressed and Installer.can_share(agents)
-	installer.install(agents, _rules.button_pressed, shared)
+	var accepted := PackedStringArray(_addon_boxes.keys().filter(func(addon: String) -> bool: return _addon_boxes[addon].button_pressed))
+	installer.install(agents, _rules.button_pressed, shared, accepted)
 	var lines := PackedStringArray()
 	if agents.is_empty():
 		lines.append("Uninstalled. You can now turn the plugin off and delete its folder.")

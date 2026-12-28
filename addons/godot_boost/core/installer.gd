@@ -14,6 +14,8 @@ const COMPANIONS: Dictionary[String, Array] = {
 }
 ## Agents that read this file can also expand environment variables with a default value in it.
 const SHARED_CONFIG := ".mcp.json"
+## Folder in which another addon can ship its own guidelines.md and skills for agents.
+const GUIDANCE_DIR := "boost"
 const TAG_OPEN := "<godot-boost-guidelines>"
 const TAG_CLOSE := "</godot-boost-guidelines>"
 
@@ -56,6 +58,20 @@ static func is_shared() -> bool:
 	return _read_manifest().get("shared", false)
 
 
+## Folder names of the addons whose guidance the user accepted.
+static func accepted_addons() -> PackedStringArray:
+	return PackedStringArray(_read_manifest().get("addons", []))
+
+
+## Those of `addons`, from Project.load_info(), that ship guidelines or skills for agents.
+static func addons_with_guidance(addons: Array) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	for addon: Dictionary in addons:
+		if _addon_guidelines(addon.dir) or _addon_skills(addon.dir):
+			found.append(addon)
+	return found
+
+
 ## Whether any of these agents reads .mcp.json.
 static func can_share(agents: PackedStringArray) -> bool:
 	return Array(agents).any(func(id: String) -> bool: return AGENTS[id].mcp == SHARED_CONFIG)
@@ -64,19 +80,23 @@ static func can_share(agents: PackedStringArray) -> bool:
 ## Whether installing again would change something, for example after a Godot or addon upgrade.
 static func is_outdated() -> bool:
 	var check := new()
-	check.install(installed_agents(), rules_enabled(), is_shared(), true)
+	check.install(installed_agents(), rules_enabled(), is_shared(), accepted_addons(), true)
 	return not check.written.is_empty() or not check.removed.is_empty()
 
 
 ## Agents from the last install that are no longer in `agents` lose what Godot Boost wrote for them,
 ## so an empty list uninstalls. Project rules belong to the user and stay.
-func install(agents: PackedStringArray, rules := true, shared := false, dry_run := false) -> void:
+## `accepted` has the folder names of the addons whose own guidelines and skills are included. Their
+## text instructs the agent, so it is never included without the user's choice.
+func install(agents: PackedStringArray, rules := true, shared := false, accepted := PackedStringArray(), dry_run := false) -> void:
 	_dry_run = dry_run
 	written.clear()
 	removed.clear()
 	warnings.clear()
 	var info := Project.load_info()
-	var skills := select_skills(info.addons, rules)
+	# An addon that was removed has to be accepted again if it comes back.
+	var guides := addons_with_guidance(info.addons).filter(func(a: Dictionary) -> bool: return a.dir in accepted)
+	var skills := _collect_skills(info.addons, rules, guides)
 	var owned := PackedStringArray(_read_manifest().get("skills", []))
 	_remove_unused(agents, owned)
 	if agents.is_empty():
@@ -88,7 +108,7 @@ func install(agents: PackedStringArray, rules := true, shared := false, dry_run 
 	for id in agents:
 		var agent: Dictionary = AGENTS[id]
 		if not done.has(agent.guidelines):
-			var guidelines := compose_guidelines(info, rules, _find_companions(agents, agent.guidelines))
+			var guidelines := compose_guidelines(info, rules, _find_companions(agents, agent.guidelines), guides)
 			_edit(agent.guidelines, merge_block.bind(guidelines))
 		var server := shared_server_command() if shared and agent.mcp == SHARED_CONFIG else server_command()
 		_edit(agent.mcp, (merge_toml if agent.mcp.ends_with(".toml") else merge_json).bind(server))
@@ -100,7 +120,10 @@ func install(agents: PackedStringArray, rules := true, shared := false, dry_run 
 		warnings.append("Set the GODOT_PATH environment variable to %s, unless the godot command already works in your terminal." % server_command().command)
 	if rules and not dry_run:
 		Rules.write_index()
-	var manifest := JSON.stringify({"agents": agents, "rules": rules, "shared": shared, "skills": installed}, "  ", false) + "\n"
+	var choices := {"agents": agents, "rules": rules, "shared": shared, "skills": installed}
+	if guides:
+		choices["addons"] = guides.map(func(a: Dictionary) -> String: return a.dir)
+	var manifest := JSON.stringify(choices, "  ", false) + "\n"
 	_edit(MANIFEST.trim_prefix("res://"), func(_old: String) -> String: return manifest)
 
 
@@ -165,7 +188,8 @@ static func _find_companions(agents: PackedStringArray, guidelines_file: String)
 
 ## Core rules, one file per engine minor version up to the project's, and the project's own rules.
 ## `companions` has the names of the other MCP servers the project uses, by their key in COMPANIONS.
-static func compose_guidelines(info: Dictionary, rules := true, companions: Dictionary[String, String] = {}) -> String:
+## `guides` has the addons whose own guidelines are included.
+static func compose_guidelines(info: Dictionary, rules := true, companions: Dictionary[String, String] = {}, guides: Array = []) -> String:
 	var dir := Project.ADDON_DIR.path_join("guidelines")
 	var parts := PackedStringArray()
 	var files := ["core.md"]
@@ -177,21 +201,61 @@ static func compose_guidelines(info: Dictionary, rules := true, companions: Dict
 		files.append("4.%d.md" % minor)
 	for file: String in files:
 		if FileAccess.file_exists(dir.path_join(file)):
-			parts.append(FileAccess.get_file_as_string(dir.path_join(file)).strip_edges())
+			var part := FileAccess.get_file_as_string(dir.path_join(file)).strip_edges().replace("{{version}}", info.version)
+			for companion in companions:
+				part = part.replace("{{%s}}" % companion, companions[companion])
+			parts.append(part)
 	if not info.addons.is_empty():
 		var lines := PackedStringArray(["## Installed addons", "", "Prefer these over writing your own equivalent. Read their source for the API, and do not edit them.", ""])
 		for a: Dictionary in info.addons:
 			var usage := ". Run the tests with the `run_tests` tool." if a.dir == "gut" else ""
 			lines.append("- %s %s (`addons/%s`)%s" % [a.name, a.version, a.dir, usage])
 		parts.append("\n".join(lines))
+	for addon: Dictionary in guides:
+		var text := _addon_guidelines(addon.dir)
+		if text:
+			parts.append("## %s addon\n\n%s" % [addon.name, text])
 	if rules:
 		var recorded := Rules.summary()
 		var section := FileAccess.get_file_as_string(dir.path_join("rules.md")).strip_edges()
 		parts.append(section.replace("{{rules}}", "Recorded rules:\n\n" + "\n".join(recorded) if recorded else "No rules have been recorded yet."))
-	var text := "\n\n".join(parts).replace("{{version}}", info.version)
-	for companion in companions:
-		text = text.replace("{{%s}}" % companion, companions[companion])
-	return text
+	return "\n\n".join(parts)
+
+
+## The guidelines that an addon ships, or "". Our tags would break the block that contains them.
+static func _addon_guidelines(addon: String) -> String:
+	var path := "res://addons".path_join(addon).path_join(GUIDANCE_DIR).path_join("guidelines.md")
+	if not FileAccess.file_exists(path):
+		return ""
+	var text := FileAccess.get_file_as_string(path).replace("\r\n", "\n")
+	return text.replace(TAG_OPEN, "").replace(TAG_CLOSE, "").strip_edges()
+
+
+## The skills that an addon ships: the path of each SKILL.md, by name.
+static func _addon_skills(addon: String) -> Dictionary[String, String]:
+	var found: Dictionary[String, String] = {}
+	var dir := "res://addons".path_join(addon).path_join(GUIDANCE_DIR).path_join("skills")
+	if DirAccess.dir_exists_absolute(dir):
+		for skill in DirAccess.get_directories_at(dir):
+			var path := dir.path_join(skill).path_join("SKILL.md")
+			if FileAccess.file_exists(path):
+				found[skill] = path
+	return found
+
+
+## The path of each SKILL.md to install, by name. The first skill with a name wins, and ours come first.
+func _collect_skills(addons: Array, rules: bool, guides: Array) -> Dictionary[String, String]:
+	var skills: Dictionary[String, String] = {}
+	for skill in select_skills(addons, rules):
+		skills[skill] = Project.ADDON_DIR.path_join("skills").path_join(skill).path_join("SKILL.md")
+	for addon: Dictionary in guides:
+		var shipped := _addon_skills(addon.dir)
+		for skill in shipped:
+			if skills.has(skill):
+				warnings.append("Skipped the skill %s of %s: another one has the same name." % [skill, addon.name])
+			else:
+				skills[skill] = shipped[skill]
+	return skills
 
 
 ## Skills with `requires-addon` in their frontmatter are only installed next to that addon, and
@@ -386,7 +450,7 @@ func _store(path: String, text: String) -> void:
 
 
 ## `owned` has the skill files written by earlier installs. Any other file belongs to the user.
-func _install_skills(base: String, skills: PackedStringArray, owned: PackedStringArray) -> PackedStringArray:
+func _install_skills(base: String, skills: Dictionary[String, String], owned: PackedStringArray) -> PackedStringArray:
 	var installed := PackedStringArray()
 	for path in owned:
 		if path.begins_with(base + "/") and not path.get_base_dir().get_file() in skills and _exists("res://" + path):
@@ -397,6 +461,6 @@ func _install_skills(base: String, skills: PackedStringArray, owned: PackedStrin
 			warnings.append("Skipped %s: a skill with this name already exists." % path.get_base_dir())
 			continue
 		installed.append(path)
-		var content := FileAccess.get_file_as_string(Project.ADDON_DIR.path_join("skills").path_join(skill).path_join("SKILL.md"))
+		var content := FileAccess.get_file_as_string(skills[skill])
 		_edit(path, func(_old: String) -> String: return content)
 	return installed

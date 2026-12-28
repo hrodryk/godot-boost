@@ -113,7 +113,10 @@ func test_guidelines_match_the_version() -> bool:
 	var older := Installer.compose_guidelines({"version": "4.4", "addons": []})
 	has(older, "Since Godot 4.4")
 	has_not(older, "Since Godot 4.5")
-	has(Installer.compose_guidelines({"version": "4.10", "addons": []}), "Since Godot 4.6")
+	has_not(Installer.compose_guidelines({"version": "4.6", "addons": []}), "Since Godot 4.7")
+	var newer := Installer.compose_guidelines({"version": "4.10", "addons": []})
+	has(newer, "Since Godot 4.7")
+	has(newer, "Since Godot 4.6")
 	return true
 
 

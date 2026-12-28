@@ -9,6 +9,7 @@
 - `scene_tree` shows the nodes that come from an inherited scene. New options: `layout` for positions, rotations and sizes, `expand` for the inside of instances, and `node` for a single branch.
 - The GUT skill runs tests with `--fixed-fps 60`, so tests that wait for physics or time finish much faster.
 - When the project also uses the [godot-mcp-runtime](https://github.com/Erodenn/godot-mcp-runtime), [MCP for Blender](https://github.com/ahujasid/mcp-for-blender) or [Linear](https://linear.app/docs/mcp) server, the guidelines tell agents how to use it together with Godot Boost.
+- Guidelines for Godot 4.7.
 - Guidance from other addons: an addon can ship guidelines and skills for agents in a `boost` folder. The dialog lists the addons that do, and includes only the ones you check.
 - Support for GitHub Copilot and Gemini CLI.
 - New option, **Share .mcp.json**, which leaves the paths of your computer out of the file that Claude Code and GitHub Copilot read. You can then commit the file, or use the same project on Windows and macOS.

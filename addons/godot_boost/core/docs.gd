@@ -421,6 +421,12 @@ func to_markdown(bbcode: String) -> String:
 			["\\[code[^\\]]*\\]([\\s\\S]*?)\\[/code\\]", "`$1`"],
 			["\\[url=([^\\]]*)\\]([\\s\\S]*?)\\[/url\\]", "$2 ($1)"],
 			["\\[(?:method|member|signal|constant|enum|param|annotation|constructor|operator|theme_item) ([^\\]]+)\\]", "`$1`"],
+			# Callouts, from Godot 4.8 on.
+			["\\[note\\]", "**Note:** "],
+			["\\[tip\\]", "**Tip:** "],
+			["\\[important\\]", "**Important:** "],
+			["\\[warning\\]", "**Warning:** "],
+			["\\[/(?:note|tip|important|warning)\\]", ""],
 			["\\[/?b\\]", "**"],
 			["\\[/?i\\]", "*"],
 			["\\[/?(?:kbd|u|s|center)\\]", ""],

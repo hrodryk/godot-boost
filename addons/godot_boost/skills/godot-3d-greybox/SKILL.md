@@ -194,6 +194,8 @@ for frame in 5:
 var from: Vector3 = level.get_node(from_node).global_position
 var to: Vector3 = level.get_node(to_node).global_position
 var path := NavigationServer3D.map_get_path(map, from, to, true)
+region.free()
+NavigationServer3D.free_rid(map)
 if path.is_empty():
 	return "There is no ground to move on. Check the collision shapes and the mask."
 if path[0].distance_to(from) > 1.0 + body_radius:

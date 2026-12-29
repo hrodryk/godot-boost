@@ -69,6 +69,10 @@ assert_called(weapon, "get_damage")
 
 Use the `run_tests` tool of the `godot-boost` server. It reports only the failures, and names the scripts that did not run. Pass `paths` or `filter` while you work on one thing, and run everything at the end.
 
+- `parallel` divides the scripts among several processes. Use it when the whole suite takes long, for example with 4. Each process starts with an empty `user://`, but they share `res://`, so leave it out if tests write files there.
+- A test that fails only with `parallel` may depend on real time, on files in `user://` or on another script that ran before it. Run it alone before you change the code.
+- `output` also shows what the tests print, for example values that they measure. Without it, only failures appear.
+
 Without the tool, or to see the whole output:
 
 ```sh

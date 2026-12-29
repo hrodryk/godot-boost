@@ -247,6 +247,39 @@ res://t/test_bad.gd.TestSkipped
 			"INCOMPLETE: the tests stopped after 9s. The last test to start was test_two in res://t/test_a.gd. Up to there: 1 passed, 0 failed")
 	eq(Gut.report({"output": "res://t/test_a.gd\n\n[ERROR]:  Nothing was run.\n", "exit_code": 0, "timed_out": false}, both.slice(0, 1), "zzz", 9),
 			"Error: No test ran because no name contains \"zzz\".")
+
+	# Several processes read as one run.
+	var other := "res://t/test_b.gd\n* test_three\n    Speed: 4\n    --- Awaiting 1.0 seconds  ---\n1/1 passed.\n"
+	var good := {"output": passing + ending, "exit_code": 0, "timed_out": false}
+	var printed := {"output": other + ending, "exit_code": 0, "timed_out": false}
+	eq(Gut.report(Gut.merge([good, printed]), both, "", 9), "OK: 3 passed, 0 failed, in 2 of 2 script(s).")
+	eq(Gut._printed([Gut.merge([good, printed])]), "\n\nPrinted by the tests:\nres://t/test_b.gd: test_three\n  Speed: 4")
+	has(Gut._printed([good]), "(nothing)")
+	# One that found no test with the wanted name does not fail the others.
+	var none := {"output": "res://t/test_b.gd\n\n[GUT ERROR]:  Nothing was run.\n", "exit_code": 0, "timed_out": false}
+	has(Gut.report(Gut.merge([good, none]), both, "one", 9), "OK: 2 passed")
+	# The process that ended badly explains the result, in any order, and scripts left waiting are named.
+	var crash := {"output": other, "exit_code": 139, "timed_out": false}
+	var waiting := {"output": "", "exit_code": -1, "timed_out": true}
+	has(Gut.report(Gut.merge([crash, good]), both, "", 9), "ended early with exit code 139. The last test to start was test_three in res://t/test_b.gd.")
+	has(Gut.report(Gut.merge([good, waiting]), both, "", 9), "Did not run:\n- res://t/test_b.gd")
+	return true
+
+
+func test_gut_groups() -> bool:
+	var scripts := PackedStringArray()
+	for index in 20:
+		scripts.append("res://t/test_%02d.gd" % index)
+	eq(Gut.split(scripts, 1), [scripts] as Array[PackedStringArray])
+	var groups := Gut.split(scripts, 2)
+	eq(groups.size(), 8)
+	var all := PackedStringArray()
+	for group in groups:
+		check(group.size() in [2, 3], "groups of similar size")
+		all.append_array(group)
+	all.sort()
+	eq(all, scripts)
+	eq(Gut.split(scripts.slice(0, 3), 4).size(), 3)
 	return true
 
 
@@ -263,6 +296,10 @@ func test_repeated_gut_report() -> bool:
 			"UNSTABLE: 1 of 4 run(s) passed, with 2 test(s) each.\n\nres://t/test_a.gd: test_one\n  Failed in 3 of 4 runs. Different failures:\n  got 1\n    at line 3\n  got 2\n    at line 3")
 	has(report.call([bad.call(1), bad.call(1)] as Array[Dictionary], 2), "FAILED: 0 of 2 run(s) passed")
 	has(report.call([good, slow] as Array[Dictionary], 5), "Only 1 of the 5 runs finished in 9s.")
+	scripts.append("res://t/test_b.gd")
+	var full := {"output": good.output.replace(end, "res://t/test_b.gd\n* test_three\n" + end), "exit_code": 0, "timed_out": false}
+	has(report.call([full, slow] as Array[Dictionary], 5), "Only 1 of the 5 runs finished in 9s.")
+	scripts.remove_at(1)
 	has(report.call([slow] as Array[Dictionary], 5), "INCOMPLETE: the tests stopped after 9s. The last test to start was test_one")
 	# A crash counts against the test that was running.
 	var crash := {"output": slow.output, "exit_code": 139, "timed_out": false}
@@ -714,6 +751,8 @@ func _init() -> void:
 	var config: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
 	for script: String in config.tests:
 		print("\\n", script, "\\n* test_one\\n    [Failed]:  ", config.unit_test_name, "|", config.pre_run_script, "|", config.dirs, "\\n      at line 3")
+		print("User: ", OS.get_user_data_dir(), " ", DirAccess.get_files_at("user://").size())
+		FileAccess.open("user://left.txt", FileAccess.WRITE).store_string("x")
 	print("= Run Summary")
 	quit(1)
 """)
@@ -730,6 +769,16 @@ func _init() -> void:
 	has(_client.tool("run_tests", {"paths": ["checks"]}), "in 2 of 2 script(s)")
 	has(_client.tool("run_tests", {"paths": ["checks/deep/test_b.gd"]}), "in 1 of 1 script(s)")
 	has(_client.tool("run_tests", {"repeat": 3}), "Failed in 3 of 3 runs.")
+	has_not(output, "User: ")
+	# In parallel, each process starts with an empty user:// folder, which is gone afterwards.
+	output = _client.tool("run_tests", {"paths": ["checks"], "parallel": 2, "output": true, "repeat": 2})
+	has(output, "FAILED: 0 of 2 run(s) passed, with 2 test(s) each.")
+	for id in ["0", "1"]:
+		var line := RegEx.create_from_string("User: .*/godot_boost/user_data/%s/.* 0\\n" % id)
+		eq(line.search_all(output + "\n").size(), 2, "own folder of process " + id)
+		check(not DirAccess.dir_exists_absolute(_game.path_join(".godot/godot_boost/user_data").path_join(id)), "the folder was removed")
+	# The server's own folder is back in use.
+	has_not(_client.tool("run_gdscript", {"code": "print(OS.get_user_data_dir())"}), "godot_boost/user_data")
 	has(_client.tool("run_tests", {"paths": ["missing.gd"]}), "Error: Not a GDScript file")
 	has(_client.tool("run_tests", {"paths": ["../x"]}), "outside the project")
 	_write(".gutconfig.json", "{ nope")

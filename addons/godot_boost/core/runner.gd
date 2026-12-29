@@ -19,25 +19,96 @@ static func work_dir() -> String:
 ## The child still needs its own pipes: by default it would inherit this process's standard input
 ## and output, which carry the MCP messages. They are drained so that a full pipe never blocks it.
 static func run(args: PackedStringArray, seconds: float, log_name := "child.log") -> Dictionary:
-	var log_path := work_dir().path_join(log_name)
-	DirAccess.remove_absolute(log_path)
-	var child := OS.execute_with_pipe(OS.get_executable_path(), PackedStringArray(["--no-header", "--log-file", log_path]) + args, false)
-	if child.is_empty():
-		return {"output": "Could not start Godot.", "exit_code": -1, "timed_out": false}
-	var pid: int = child.pid
+	return run_all([{"args": args, "log_name": log_name}], seconds)[0]
+
+
+## Runs several commands, at most `parallel` at a time, and returns their results in the same order.
+## Each job is {args, log_name}. With "data_name", the child gets an empty user:// folder of its own.
+## Jobs that had no time to start have an empty output.
+static func run_all(jobs: Array[Dictionary], seconds: float, parallel := 1) -> Array[Dictionary]:
+	var results: Array[Dictionary] = []
+	for job in jobs:
+		results.append({"output": "", "exit_code": -1, "timed_out": true})
 	var deadline := Time.get_ticks_msec() + int(seconds * 1000)
-	var timed_out := false
-	while OS.is_process_running(pid):
-		for pipe: FileAccess in [child.stdio, child.stderr]:
-			while pipe.get_buffer(65536).size() == 65536:
-				pass
-		if Time.get_ticks_msec() >= deadline:
-			timed_out = true
-			OS.kill(pid)
+	var running: Dictionary[int, Dictionary] = {}
+	var next := 0
+	while next < jobs.size() or not running.is_empty():
+		var is_late := Time.get_ticks_msec() >= deadline
+		while next < jobs.size() and running.size() < parallel and not is_late:
+			var child := _start(jobs[next])
+			if child.is_empty():
+				results[next] = {"output": "Could not start Godot.", "exit_code": -1, "timed_out": false}
+			else:
+				running[next] = child
+			next += 1
+		for index: int in running.keys():
+			var child := running[index]
+			var is_running := OS.is_process_running(child.pid)
+			for pipe: FileAccess in [child.stdio, child.stderr]:
+				while pipe.get_buffer(65536).size() == 65536:
+					pass
+			if is_running and not is_late:
+				continue
+			if is_running:
+				OS.kill(child.pid)
+			results[index] = {
+				"output": FileAccess.get_file_as_string(_log_path(jobs[index])),
+				"exit_code": -1 if is_running else OS.get_process_exit_code(child.pid),
+				"timed_out": is_running,
+			}
+			running.erase(index)
+			if jobs[index].has("data_name"):
+				_remove_recursive(_data_dir(jobs[index]))
+		if is_late:
 			break
-		OS.delay_msec(20)
-	var output := FileAccess.get_file_as_string(log_path)
-	return {"output": output, "exit_code": -1 if timed_out else OS.get_process_exit_code(pid), "timed_out": timed_out}
+		if not running.is_empty():
+			OS.delay_msec(20)
+	return results
+
+
+static func _start(job: Dictionary) -> Dictionary:
+	DirAccess.remove_absolute(_log_path(job))
+	var args: PackedStringArray = PackedStringArray(["--no-header", "--log-file", _log_path(job)]) + job.args
+	if not job.has("data_name"):
+		return OS.execute_with_pipe(OS.get_executable_path(), args, false)
+	var data_dir := _data_dir(job)
+	_remove_recursive(data_dir)
+	DirAccess.make_dir_recursive_absolute(data_dir)
+	# Godot has no option for the user:// folder. It works it out from this variable, which the child inherits.
+	var variable: String = {"Windows": "APPDATA", "macOS": "HOME"}.get(OS.get_name(), "XDG_DATA_HOME")
+	var had_value := OS.has_environment(variable)
+	var value := OS.get_environment(variable)
+	OS.set_environment(variable, data_dir)
+	var child := OS.execute_with_pipe(OS.get_executable_path(), args, false)
+	if had_value:
+		OS.set_environment(variable, value)
+	else:
+		OS.unset_environment(variable)
+	return child
+
+
+static func _log_path(job: Dictionary) -> String:
+	return work_dir().path_join(job.log_name)
+
+
+static func _data_dir(job: Dictionary) -> String:
+	return work_dir().path_join("user_data").path_join(job.data_name)
+
+
+static func _remove_recursive(path: String) -> void:
+	var dir := DirAccess.open(path)
+	if dir == null:
+		return
+	dir.include_hidden = true
+	for file in dir.get_files():
+		dir.remove(file)
+	for sub in dir.get_directories():
+		# A link is removed, never followed.
+		if dir.is_link(sub):
+			dir.remove(sub)
+		else:
+			_remove_recursive(path.path_join(sub))
+	DirAccess.remove_absolute(path)
 
 
 static func project_args() -> PackedStringArray:

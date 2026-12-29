@@ -6,7 +6,7 @@
 - New skill, `godot-3d-greybox`, for building 3D levels from simple blocks in any kind of game, with a check of the measures and of what can be reached.
 - New skill, `godot-game-balance`, for tuning the numbers of any kind of game: comparing the values, simulating many runs, and measuring before and after a change.
 - New skill, `godot-infer-conventions`, which proposes rules from the existing code.
-- New tool, `run_tests`, for projects with the GUT addon. It reports only the failures, with file and line, and names the test scripts that did not run, which GUT skips without failing. With `repeat`, it runs them several times and counts how often each one fails.
+- New tool, `run_tests`, for projects with the GUT addon. It reports only the failures, with file and line, and names the test scripts that did not run, which GUT skips without failing. With `repeat`, it runs them several times and counts how often each one fails. With `parallel`, it divides them among several processes, each with its own `user://` folder. With `output`, it also shows what the tests print.
 - `scene_tree` shows the nodes that come from an inherited scene. New options: `layout` for positions, rotations and sizes, `expand` for the inside of instances, and `node` for a single branch.
 - The GUT skill runs tests with `--fixed-fps 60`, so tests that wait for physics or time finish much faster.
 - When the project also uses the [godot-mcp-runtime](https://github.com/Erodenn/godot-mcp-runtime), [MCP for Blender](https://github.com/ahujasid/mcp-for-blender) or [Linear](https://linear.app/docs/mcp) server, the guidelines tell agents how to use it together with Godot Boost.

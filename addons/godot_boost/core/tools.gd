@@ -73,6 +73,8 @@ const DEFINITIONS: Array[Dictionary] = [
 			"filter": {"type": "string", "default": "", "description": "Only tests whose name contains this text"},
 			"seconds": {"type": "number", "minimum": 1, "maximum": 600, "default": 120, "description": "Time limit, for all the runs together"},
 			"repeat": {"type": "integer", "minimum": 1, "maximum": 50, "default": 1, "description": "Runs the tests this many times and counts the failures of each. Use it, with paths or filter, for a test that fails only sometimes"},
+			"parallel": {"type": "integer", "minimum": 1, "maximum": 16, "default": 1, "description": "Divides the test scripts among this many processes, e.g. 4 to run the whole suite sooner. Each one has its own empty user:// folder, but they share res://"},
+			"output": {"type": "boolean", "default": false, "description": "Also show what the tests print, even when they pass. Use it to read values that tests measure"},
 		}},
 	},
 	{
@@ -302,7 +304,7 @@ func _run_project(args: Dictionary) -> String:
 
 
 func _run_tests(args: Dictionary) -> String:
-	return Gut.run(args.paths, args.filter, args.seconds, args.repeat)
+	return Gut.run(args.paths, args.filter, args.seconds, args.repeat, args.parallel, args.output)
 
 
 func _read_logs(args: Dictionary) -> String:

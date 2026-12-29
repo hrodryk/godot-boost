@@ -75,7 +75,7 @@ Your own content stays, including the project rules in `.ai/rules`.
 | `scene_tree` | Shows a scene's nodes, scripts, groups, instances and signal connections, including what it inherits. Can add positions and sizes, and the inside of instances |
 | `check_scripts` | Compiles scripts and reports errors with file and line |
 | `run_project` | Runs the game or a scene for a few seconds and summarizes its errors |
-| `run_tests` | Runs the project's [GUT](https://github.com/bitwes/Gut) tests and reports what failed. Can repeat them to find unstable tests. Offered only if the project has GUT |
+| `run_tests` | Runs the project's [GUT](https://github.com/bitwes/Gut) tests and reports what failed. Can divide them among several processes, repeat them to find unstable tests, and show what they print. Offered only if the project has GUT |
 | `read_logs` | Reads the game's logs, including runs started from the editor |
 | `run_gdscript` | Runs a piece of GDScript inside the project |
 | `get_rules` | Returns the project rules for the files an agent is about to edit |

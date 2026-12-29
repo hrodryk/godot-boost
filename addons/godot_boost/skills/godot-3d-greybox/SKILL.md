@@ -5,7 +5,7 @@ description: Build, change and check 3D levels made of simple blocks (greybox, b
 
 # 3D greybox levels
 
-You cannot see the level, so work with numbers: read the measures, write down a plan, place the blocks, then measure the result.
+Work with numbers, not by eye: read the measures, write down a plan, place the blocks, then measure the result. If you can take screenshots of the running game, use them at the end, to check what numbers do not show.
 
 ## 1. Learn the measures
 
@@ -78,6 +78,8 @@ func _rebuild() -> void:
 	shape.size = size
 	($CollisionShape3D as CollisionShape3D).shape = shape
 ```
+
+Each block has its own material, which is fine for a greybox. In the final level, or if draw calls become a problem, share materials between blocks.
 
 `CSGBox3D` with `use_collision` also works for a quick sketch, but costs more when there are many.
 
@@ -181,7 +183,7 @@ mesh.agent_radius = body_radius
 mesh.agent_height = body_height
 mesh.agent_max_climb = step_height
 region.navigation_mesh = mesh
-var map := NavigationServer3D.map_create()
+var map: RID = NavigationServer3D.map_create()
 NavigationServer3D.map_set_cell_size(map, mesh.cell_size)
 NavigationServer3D.map_set_cell_height(map, mesh.cell_height)
 NavigationServer3D.map_set_active(map, true)
@@ -193,7 +195,8 @@ for frame in 5:
 
 var from: Vector3 = level.get_node(from_node).global_position
 var to: Vector3 = level.get_node(to_node).global_position
-var path := NavigationServer3D.map_get_path(map, from, to, true)
+var path: PackedVector3Array = NavigationServer3D.map_get_path(map, from, to, true)
+# Not queue_free(): the region has to be gone before its map.
 region.free()
 NavigationServer3D.free_rid(map)
 if path.is_empty():
@@ -203,16 +206,16 @@ if path[0].distance_to(from) > 1.0 + body_radius:
 if path[-1].distance_to(to) > 1.0 + body_radius:
 	return "NOT REACHABLE on the ground. The way ends at %s" % path[-1]
 
-var space := level.get_world_3d().direct_space_state
+var space: PhysicsDirectSpaceState3D = level.get_world_3d().direct_space_state
 var free := func(origin: Vector3, direction: Vector3) -> float:
-	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, origin + direction * 100.0, collision_mask))
+	var hit: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, origin + direction * 100.0, collision_mask))
 	return origin.distance_to(hit.position) if hit else INF
 var length := 0.0
 var tight := PackedStringArray()
 var middle := body_height * 0.5
 for index in range(1, path.size()):
-	var step := path[index] - path[index - 1]
-	var side := Vector3(step.x, 0, step.z).normalized().cross(Vector3.UP)
+	var step: Vector3 = path[index] - path[index - 1]
+	var side: Vector3 = Vector3(step.x, 0, step.z).normalized().cross(Vector3.UP)
 	length += step.length()
 	for part in ceili(step.length() / 0.25):
 		var center: Vector3 = path[index - 1] + step.normalized() * part * 0.25 + Vector3.UP * middle

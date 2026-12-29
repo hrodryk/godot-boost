@@ -20,7 +20,7 @@ The `godot-boost` MCP server runs the project's own Godot. Prefer its tools over
 - Follow the project's existing folder structure, naming and patterns before applying a general rule.
 - Use `res://` for project files and `user://` for saves and settings. `res://` is read-only in exported games.
 - The editor can overwrite scenes and `project.godot` that are open. After editing them, tell the user to reload.
-- Change a `.tscn` by hand only for small edits. Keep IDs unique, and declare each `ext_resource` before it is used.
+- Change a `.tscn` by hand only for small edits, or when a skill explains how to write it. Keep IDs unique, and declare each `ext_resource` before it is used.
 
 ## Design
 

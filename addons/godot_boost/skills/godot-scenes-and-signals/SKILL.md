@@ -101,11 +101,17 @@ shape = SubResource("CircleShape2D_body")
 [node name="Muzzle" type="Marker2D" parent="Shape"]
 unique_name_in_owner = true
 
-[connection signal="body_entered" from="Area" to="." method="_on_area_body_entered"]
+[node name="Sensor" type="Area2D" parent="."]
+
+[node name="Shape" type="CollisionShape2D" parent="Sensor"]
+shape = SubResource("CircleShape2D_body")
+
+[connection signal="area_entered" from="Sensor" to="." method="_on_sensor_area_entered"]
 ```
 
 - The root has no `parent`. Its children use `parent="."`, and deeper nodes use a path without the root's name.
 - Order the file: `ext_resource`, `sub_resource`, `node`, `connection`.
+- A `connection` needs a `from` node that exists in the scene and a method that exists in the script. Godot opens a scene with a wrong `from` without an error, and the signal is never connected.
 - Leave out `uid` on an `ext_resource` you add. Never invent one.
 
 ## Verify

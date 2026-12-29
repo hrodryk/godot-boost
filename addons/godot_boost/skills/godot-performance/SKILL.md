@@ -9,7 +9,7 @@ Measure first. Do not rewrite code for speed without a number that shows it is t
 
 ## 1. Find the bottleneck
 
-Ask the user to check the editor's Debugger > Profiler and Monitors while the problem happens. A headless run renders nothing, so it can only measure script and physics time.
+If a server that controls the running game is available, profile the game with it while the problem happens. Otherwise, ask the user to check the editor's Debugger > Profiler and Monitors. A headless run renders nothing, so it can only measure script and physics time.
 
 | Symptom | Likely cause |
 |---|---|

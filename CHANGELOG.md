@@ -10,6 +10,8 @@
 - The GUT skill runs tests with `--fixed-fps 60`, so tests that wait for physics or time finish much faster.
 - When the project also uses the [godot-mcp-runtime](https://github.com/Erodenn/godot-mcp-runtime), [MCP for Blender](https://github.com/ahujasid/mcp-for-blender) or [Linear](https://linear.app/docs/mcp) server, the guidelines tell agents how to use it together with Godot Boost.
 - Guidelines for Godot 4.7 and 4.8.
+- The performance skill profiles with a server that controls the running game when there is one, instead of always asking the user.
+- Fixed the `.tscn` example in the scenes and signals skill, which connected a signal from a node that did not exist.
 - `search_docs` shows the notes and warnings in the Godot 4.8 reference as Markdown.
 - Guidance from other addons: an addon can ship guidelines and skills for agents in a `boost` folder. The dialog lists the addons that do, and includes only the ones you check.
 - Support for GitHub Copilot and Gemini CLI.

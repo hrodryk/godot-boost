@@ -299,7 +299,7 @@ func test_docs_search() -> bool:
 ## Every engine class and member named in the guidelines and skills must exist.
 func _check_documented_apis(docs: Docs) -> void:
 	var files := PackedStringArray()
-	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-gut-testing", "skills/godot-performance", "skills/godot-scenes-and-signals"]:
+	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-game-balance", "skills/godot-gut-testing", "skills/godot-performance", "skills/godot-scenes-and-signals"]:
 		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
 			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
 	var ignored := ["GutTest", "PascalCase"]
@@ -640,6 +640,64 @@ func test_z7b_greybox_skill_examples() -> bool:
 	has(_client.tool("run_gdscript", {"code": probe}), "NOT REACHABLE on the ground.")
 	print("    ", output.replace("\n", "\n    "))
 	_remove(_game.path_join("levels"))
+	return true
+
+
+func test_z7c_balance_skill_examples() -> bool:
+	# The table and the simulation in the skill must run as written there.
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-game-balance/SKILL.md")
+	var blocks: Array = RegEx.create_from_string("(?s)```gdscript\\n(.+?)\\n```").search_all(skill).map(
+			func(m: RegExMatch) -> String: return m.get_string(1) + "\n")
+	eq(blocks.size(), 2)
+	_write("data/values.gd", "extends Resource\n@export var speed: float = 3.0\n@export var strength: int = 2\n")
+	var resource := "[gd_resource type=\"Resource\" format=3]\n[ext_resource type=\"Script\" path=\"res://data/values.gd\" id=\"1\"]\n[resource]\nscript = ExtResource(\"1\")\n"
+	_write("data/first.tres", resource)
+	_write("data/second.tres", resource + "speed = 5.0\n")
+	_write("data/opponent.tres", resource)
+	var table := _client.tool("run_gdscript", {"code": blocks[0]})
+	has(table, "value | first | second")
+	has(table, "* speed | 3.0 | 5.0")
+	has(table, "  strength | 2 | 2")
+	# A higher speed leaves less time to answer the warning, which only the quick player still does.
+	_write("levels/player.gd", "extends Node\nvar health: int = 3\n")
+	_write("levels/opponent.gd", """extends Node
+@export var settings: Resource
+var health: int = 3
+var warning_time_passed: float = 0.0
+func _physics_process(delta: float) -> void:
+	warning_time_passed += delta
+	if Input.is_action_pressed("ui_accept"):
+		health -= 1
+		warning_time_passed = 0.0
+	elif warning_time_passed > 3.0 / settings.speed + randf_range(0.0, 0.05):
+		$"../Player".health -= 1
+		warning_time_passed = 0.0
+""")
+	_write("levels/encounter.tscn", """[gd_scene format=3]
+[ext_resource type="Script" path="res://levels/player.gd" id="1"]
+[ext_resource type="Script" path="res://levels/opponent.gd" id="2"]
+[ext_resource type="Resource" path="res://data/opponent.tres" id="3"]
+[node name="Level" type="Node"]
+[node name="Player" type="Node" parent="."]
+script = ExtResource("1")
+[node name="Opponent" type="Node" parent="."]
+script = ExtResource("2")
+settings = ExtResource("3")
+""")
+	_write("simulation.gd", blocks[1])
+	var lines: Array = []
+	OS.execute(OS.get_executable_path(), ["--headless", "--no-header", "--fixed-fps", "60", "--path", _game, "-s", _game.path_join("simulation.gd")], lines, true)
+	var output: String = "".join(lines)
+	has(output, "current, quick: { \"won\": 30 }")
+	has(output, "current, slow: { \"won\": 30 }")
+	has(output, "{ \"speed\": 6.0 }, quick: { \"won\": 30 }")
+	has(output, "{ \"speed\": 6.0 }, slow: { \"lost\": 30 }")
+	has_not(output, "ERROR")
+	has_not(output, "WARNING")
+	print("    ", output.strip_edges().replace("\n", "\n    "))
+	eq(_read("data/opponent.tres"), resource)
+	for path in ["data", "levels", "simulation.gd"]:
+		_remove(_game.path_join(path))
 	return true
 
 

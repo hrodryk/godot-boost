@@ -74,6 +74,8 @@ Your own content stays, including the project rules in `.ai/rules`.
 | `search_docs` | Searches the class reference of your Godot version, offline |
 | `scene_tree` | Shows a scene's nodes, scripts, groups, instances and signal connections, including what it inherits. Can add positions and sizes, and the inside of instances |
 | `check_scripts` | Compiles scripts and reports errors with file and line |
+| `check_scenes` | Loads scenes and reports missing files, repeated IDs, properties that do not exist, exported nodes that lead nowhere and broken signal connections |
+| `import_project` | Imports new and changed files, and lists what was imported and what failed |
 | `run_project` | Runs the game or a scene for a few seconds and summarizes its errors |
 | `run_tests` | Runs the project's [GUT](https://github.com/bitwes/Gut) tests and reports what failed. Can divide them among several processes, repeat them to find unstable tests, and show what they print. Offered only if the project has GUT |
 | `read_logs` | Reads the game's logs, including runs started from the editor |
@@ -82,6 +84,8 @@ Your own content stays, including the project rules in `.ai/rules`.
 | `record_rule` | Records a convention of this project in `.ai/rules` |
 
 `check_scripts` understands autoloads, unlike `godot --check-only`, which reports them as unknown identifiers.
+
+`check_scenes` also finds mistakes that Godot ignores in silence, such as a connection to a method that was renamed. It creates the scenes without running `_ready()`, so it does not replace `run_project`.
 
 `search_docs` exports the reference from Godot the first time it runs and caches it. It covers the class reference, not the tutorials in the manual.
 
@@ -141,7 +145,7 @@ The addon removes itself from exported games while the plugin is enabled.
 
 ## Security
 
-`run_gdscript`, `run_project`, `run_tests` and `check_scripts` run code from your project, or written by the agent, with your user's permissions. Autoloads start too, so code that writes to `user://` on startup will do so. Keep your agent's approval prompts on for these tools if that is a concern.
+`run_gdscript`, `run_project`, `run_tests`, `check_scripts` and `check_scenes` run code from your project, or written by the agent, with your user's permissions. Autoloads start too, so code that writes to `user://` on startup will do so. Keep your agent's approval prompts on for these tools if that is a concern.
 
 ## Limits
 

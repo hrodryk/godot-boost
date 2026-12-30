@@ -7,6 +7,8 @@
 - New skill, `godot-game-balance`, for tuning the numbers of any kind of game: comparing the values, simulating many runs, and measuring before and after a change.
 - New skill, `godot-infer-conventions`, which proposes rules from the existing code.
 - New tool, `run_tests`, for projects with the GUT addon. It reports only the failures, with file and line, and names the test scripts that did not run, which GUT skips without failing. With `repeat`, it runs them several times and counts how often each one fails. With `parallel`, it divides them among several processes, each with its own `user://` folder. With `output`, it also shows what the tests print.
+- New tool, `check_scenes`, which loads scenes and reports what is broken in them, including mistakes that Godot ignores in silence: repeated IDs, properties that do not exist, exported nodes whose path leads nowhere, and signal connections to a missing node or method.
+- New tool, `import_project`, which imports new and changed files without the editor, and lists what was imported and what failed.
 - `scene_tree` shows the nodes that come from an inherited scene. New options: `layout` for positions, rotations and sizes, `expand` for the inside of instances, and `node` for a single branch.
 - The GUT skill runs tests with `--fixed-fps 60`, so tests that wait for physics or time finish much faster.
 - When the project also uses the [godot-mcp-runtime](https://github.com/Erodenn/godot-mcp-runtime), [MCP for Blender](https://github.com/ahujasid/mcp-for-blender) or [Linear](https://linear.app/docs/mcp) server, the guidelines tell agents how to use it together with Godot Boost.

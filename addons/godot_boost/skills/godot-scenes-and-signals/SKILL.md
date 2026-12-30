@@ -116,7 +116,7 @@ shape = SubResource("CircleShape2D_body")
 
 ## Verify
 
-Run `scene_tree` to confirm the structure, `check_scripts` on the scripts, then `run_project` with the scene's path.
+Run `scene_tree` to confirm the structure, `check_scripts` on the scripts and `check_scenes` on the scenes, then `run_project` with the scene's path.
 
 ## "Null instance" errors
 

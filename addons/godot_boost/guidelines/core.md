@@ -10,6 +10,8 @@ The `godot-boost` MCP server runs the project's own Godot. Prefer its tools over
 - `search_docs`: the class reference for the installed version. Look up any method, property or signal you are not sure about.
 - `scene_tree`: read a scene's structure before writing code that uses its nodes.
 - `check_scripts`: run it on the scripts you edited, before saying the work is done.
+- `check_scenes`: run it on the scenes you edited, and on the whole project after renaming a file, node, exported variable or method that scenes use.
+- `import_project`: run it after adding or replacing images, sounds, models or other files, before using them.
 - `run_project`: confirm that the change works at run time. Compiling is not enough.
 - `read_logs`: read it first when the user reports a crash or error.
 - `run_gdscript`: try a small piece of code in the project.

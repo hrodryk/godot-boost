@@ -9,6 +9,8 @@ const Docs := preload("docs.gd")
 const Rules := preload("rules.gd")
 const Gut := preload("gut.gd")
 const Installer := preload("installer.gd")
+const SceneCheck := preload("scene_check.gd")
+const Importer := preload("importer.gd")
 const RULE_TOOLS: PackedStringArray = ["get_rules", "record_rule"]
 
 const READ_ONLY := {"readOnlyHint": true, "openWorldHint": false}
@@ -52,6 +54,23 @@ const DEFINITIONS: Array[Dictionary] = [
 		"annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
 		"inputSchema": {"type": "object", "properties": {
 			"paths": {"type": "array", "items": {"type": "string"}, "default": [], "description": "Files or folders. Omit to check the whole project except addons"},
+		}},
+	},
+	{
+		"name": "check_scenes",
+		"description": "Loads and instantiates scenes with Godot and reports what is broken: missing files, repeated or undeclared IDs, scripts with errors, saved properties that do not exist, exported nodes whose path leads nowhere, and signal connections to a missing node or method. Godot ignores several of these in silence. Run it after editing a .tscn by hand, or after renaming files, nodes, exported variables or methods. _ready() does not run, but autoloads, _init() and setters do.",
+		"annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+		"inputSchema": {"type": "object", "properties": {
+			"paths": {"type": "array", "items": {"type": "string"}, "default": [], "description": "Scenes or folders. Omit to check the whole project except addons"},
+			"seconds": {"type": "number", "minimum": 1, "maximum": 600, "default": 180, "description": "Time limit"},
+		}},
+	},
+	{
+		"name": "import_project",
+		"description": "Imports new and changed files, such as images, sounds and models, as the editor does when it gets focus. Lists what was imported and what failed, with the errors. Also registers new class_names and creates the .uid files of new scripts. Run it after adding or replacing files, before a scene or script uses them.",
+		"annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+		"inputSchema": {"type": "object", "properties": {
+			"seconds": {"type": "number", "minimum": 1, "maximum": 1800, "default": 300, "description": "Time limit"},
 		}},
 	},
 	{
@@ -243,19 +262,10 @@ func _scene_tree(args: Dictionary) -> String:
 
 
 func _check_scripts(args: Dictionary) -> String:
-	var scripts := PackedStringArray()
-	for requested: String in args.paths:
-		var path := Project.to_res(requested)
-		if path.is_empty():
-			return "Error: Path is outside the project: " + requested
-		if DirAccess.dir_exists_absolute(path):
-			scripts.append_array(Project.list_files(["gd"], true, path))
-		elif FileAccess.file_exists(path) and path.get_extension() == "gd":
-			scripts.append(path)
-		else:
-			return "Error: Not a GDScript file or folder: " + requested
-	if args.paths.is_empty():
-		scripts = Project.list_files(["gd"])
+	var found := _find_files(args.paths, ["gd"], "GDScript file")
+	if found.error:
+		return found.error
+	var scripts: PackedStringArray = found.files
 	if scripts.is_empty():
 		return "No scripts to check."
 
@@ -271,6 +281,34 @@ func _check_scripts(args: Dictionary) -> String:
 	if issues.is_empty():
 		return "%sOK: %d script(s) compile without errors." % [note, scripts.size()]
 	return "%sChecked %d script(s), %d issue(s):\n%s" % [note, scripts.size(), issues.size(), Output.format_issues(issues)]
+
+
+func _check_scenes(args: Dictionary) -> String:
+	var found := _find_files(args.paths, ["tscn", "scn"], "scene")
+	if found.error:
+		return found.error
+	return SceneCheck.run(found.files, args.seconds) if found.files else "No scenes to check."
+
+
+func _import_project(args: Dictionary) -> String:
+	return Importer.run(args.seconds)
+
+
+## The files with one of the extensions in the requested files and folders, or in the whole project
+## except addons. Returns {files, error}.
+func _find_files(requested_paths: Array, extensions: PackedStringArray, kind: String) -> Dictionary:
+	var files := PackedStringArray()
+	for requested: String in requested_paths:
+		var path := Project.to_res(requested)
+		if path.is_empty():
+			return {"files": files, "error": "Error: Path is outside the project: " + requested}
+		if DirAccess.dir_exists_absolute(path):
+			files.append_array(Project.list_files(extensions, true, path))
+		elif FileAccess.file_exists(path) and path.get_extension() in extensions:
+			files.append(path)
+		else:
+			return {"files": files, "error": "Error: Not a %s or folder: %s" % [kind, requested]}
+	return {"files": files if requested_paths else Project.list_files(extensions), "error": ""}
 
 
 func _run_project(args: Dictionary) -> String:

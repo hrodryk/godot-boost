@@ -11,6 +11,7 @@ const Tools := preload("res://addons/godot_boost/core/tools.gd")
 const Docs := preload("res://addons/godot_boost/core/docs.gd")
 const Rules := preload("res://addons/godot_boost/core/rules.gd")
 const Gut := preload("res://addons/godot_boost/core/gut.gd")
+const SceneCheck := preload("res://addons/godot_boost/core/scene_check.gd")
 const McpClient := preload("mcp_client.gd")
 
 var _failures := 0
@@ -66,6 +67,20 @@ func test_error_parsing() -> bool:
 	var engine := "\u001b[31mERROR: Oops.\n   at: fn (core/x.cpp:9)\n   GDScript backtrace (most recent call first):\n       [0] _ready (res://b.gd:5)\n"
 	var issues := Output.parse_issues(error + "noise\n" + error + engine)
 	eq(Output.format_issues(issues), "ERROR res://a.gd:3: Parse Error: Bad.\nERROR _ready (res://b.gd:5): Oops.")
+	return true
+
+
+func test_scene_text_problems() -> bool:
+	var scene := "[gd_scene format=3]\n[ext_resource type=\"Script\" path=\"res://a.gd\" id=\"1_a\"]\n[sub_resource type=\"BoxMesh\" id=\"m\"]\n"
+	var root := "[node name=\"Root\" type=\"Node3D\" unique_id=1]\nscript = ExtResource(\"1_a\")\n"
+	# A node without a type only changes one from another scene. Text can look like a resource.
+	eq(SceneCheck.check_text(scene + root + "[node name=\"A\" type=\"Label\" parent=\".\" unique_id=2]\ntext = \"ExtResource(\\\"9\\\")\"\n[node name=\"A\" parent=\".\"]\n[node name=\"A\" type=\"Node\" parent=\"A\"]\n"), PackedStringArray())
+	eq(SceneCheck.check_text(scene + "[ext_resource type=\"Script\" path=\"res://b.gd\" id=\"1_a\"]\n" + root
+			+ "[node name=\"A\" type=\"MeshInstance3D\" parent=\".\" unique_id=1]\nmesh = SubResource(\"x\")\nother = [SubResource(\"x\")]\n[node name=\"A\" parent=\".\" instance=ExtResource(\"2\")]\n"), PackedStringArray([
+		"Two ext_resource sections have the id \"1_a\".", "SubResource(\"x\") is used, but not declared before that.",
+		"Root and A have the same unique_id, 1.", "ExtResource(\"2\") is used, but not declared before that.",
+		"Two nodes have the path \"A\".",
+	]))
 	return true
 
 
@@ -521,7 +536,7 @@ func test_z3_protocol() -> bool:
 	eq(_client.reply_id(), 103)
 	# Multibyte characters arrive whole.
 	has(_client.tool("é✓"), "Unknown tool \"é✓\"")
-	eq(_client.request("tools/list").result.tools.size(), 9)
+	eq(_client.request("tools/list").result.tools.size(), 11)
 	eq(int(_client.request("nope").error.code), -32601)
 	has(_client.tool("nope"), "Unknown tool")
 	has(_client.tool("scene_tree"), "Missing argument \"path\"")
@@ -591,6 +606,83 @@ func test_z6_check_scripts() -> bool:
 	return true
 
 
+func test_z6b_check_scenes() -> bool:
+	eq(_client.tool("check_scenes"), "OK: 2 scene(s) load without problems.")
+	_write("rooms/door.gd", """extends Node2D
+signal opened(by: Node)
+@export var target: Node2D
+@export var others: Array[Node2D] = []
+func _on_opened(_by: Node) -> void:
+	pass
+func _on_plain() -> void:
+	pass
+""")
+	var header := "[gd_scene format=3]\n[ext_resource type=\"Script\" path=\"res://rooms/door.gd\" id=\"1\"]\n"
+	var door := "[node name=\"Door\" type=\"Node2D\" node_paths=PackedStringArray(\"target\", \"others\")]\nscript = ExtResource(\"1\")\n"
+	var inside := "[node name=\"Handle\" type=\"Node2D\" parent=\".\"]\n[node name=\"Clock\" type=\"Timer\" parent=\".\"]\n"
+	_write("rooms/good.tscn", header + door + "target = NodePath(\"Handle\")\nothers = [NodePath(\"Handle\")]\nmetadata/note = 1\n" + inside
+			+ "[connection signal=\"opened\" from=\".\" to=\".\" method=\"_on_opened\"]\n[connection signal=\"timeout\" from=\"Clock\" to=\".\" method=\"_on_opened\" binds= [null]]\n[connection signal=\"opened\" from=\".\" to=\".\" method=\"_on_plain\" unbinds=1]\n")
+	eq(_client.tool("check_scenes", {"paths": ["rooms"]}), "OK: 1 scene(s) load without problems.")
+	# Godot says nothing about any of these, except the signal that does not exist.
+	_write("rooms/bad.tscn", header + door + "target = NodePath(\"Handel\")\nothers = [NodePath(\"Handle\"), NodePath(\"Clock\")]\nspeed = 2\n" + inside
+			+ "[connection signal=\"opened\" from=\".\" to=\".\" method=\"_on_open\"]\n[connection signal=\"opened\" from=\".\" to=\"Lock\" method=\"_on_opened\"]\n[connection signal=\"timeout\" from=\"Clock\" to=\".\" method=\"_on_opened\"]\n[connection signal=\"closed\" from=\".\" to=\".\" method=\"_on_plain\"]\n")
+	var output := _client.tool("check_scenes", {"paths": ["rooms/bad.tscn"]})
+	for expected in [
+		"Checked 1 scene(s), ",
+		"ERROR res://rooms/bad.tscn: Door: the path \"Handel\" in \"target\" does not lead to a node.",
+		"Door: the path \"Clock\" in \"others[1]\" leads to a node of another type.",
+		"Door has no property \"speed\"",
+		"Connection Door.opened -> Door._on_open(): the target has no such method.",
+		"Connection Door.opened -> Lock._on_opened(): there is no node Lock.",
+		"Connection Clock.timeout -> Door._on_opened(): the signal passes 0 argument(s), but the method takes 1.",
+		"nonexistent signal 'closed'",
+	]:
+		has(output, expected)
+	# A script with errors is reported once, and its members are not judged.
+	_write("rooms/door.gd", _read("rooms/door.gd") + "func broken() -> void:\n\tnope()\n")
+	_write("rooms/child.tscn", "[gd_scene format=3]\n[ext_resource type=\"PackedScene\" path=\"res://rooms/good.tscn\" id=\"1\"]\n[node name=\"Child\" instance=ExtResource(\"1\")]\nothers = []\n[connection signal=\"timeout\" from=\"Clock\" to=\".\" method=\"_on_plain\"]\n")
+	output = _client.tool("check_scenes", {"paths": ["rooms/good.tscn", "rooms/child.tscn"]})
+	eq(output, "Checked 2 scene(s), 1 issue(s):\nERROR res://rooms/door.gd:10: Parse Error: Function \"nope()\" not found in base self.")
+	_write("rooms/shape.gd", "@abstract\nextends Node\n")
+	_write("rooms/shape.tscn", "[gd_scene format=3]\n[ext_resource type=\"Script\" path=\"res://rooms/shape.gd\" id=\"1\"]\n[node name=\"Shape\" type=\"Node\"]\nscript = ExtResource(\"1\")\n")
+	has(_client.tool("check_scenes", {"paths": ["rooms/shape.tscn"]}), "Shape: its script, res://rooms/shape.gd, is abstract")
+	_write("rooms/broken.tscn", "[gd_scene format=3]\n[node name=\"Broken\" type=\"Node\"]\nscript = ExtResource(\"3\")\n")
+	has(_client.tool("check_scenes", {"paths": ["rooms/broken.tscn"]}), "ExtResource(\"3\") is used, but not declared")
+	# A scene that never finishes loading is named.
+	_write("rooms/stuck.gd", "extends Node\nfunc _init() -> void:\n\twhile true:\n\t\tpass\n")
+	_write("rooms/stuck.tscn", "[gd_scene format=3]\n[ext_resource type=\"Script\" path=\"res://rooms/stuck.gd\" id=\"1\"]\n[node name=\"Stuck\" type=\"Node\"]\nscript = ExtResource(\"1\")\n")
+	has(_client.tool("check_scenes", {"paths": ["rooms/stuck.tscn"], "seconds": 3}), "stopped at res://rooms/stuck.tscn (timed out)")
+	has(_client.tool("check_scenes", {"paths": ["rooms/door.gd"]}), "Error: Not a scene or folder")
+	has(_client.tool("check_scenes", {"paths": ["../x.tscn"]}), "outside the project")
+	_remove(_game.path_join("rooms"))
+	return true
+
+
+func test_z6c_import_project() -> bool:
+	# Brings the project up to date after the other tests.
+	_client.tool("import_project")
+	eq(_client.tool("import_project"), "Imported 0 file(s). Everything was up to date.")
+	_write("art/dot.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"4\"><rect width=\"4\" height=\"4\"/></svg>")
+	_write("art/bad.png", "not an image")
+	_write("art/brush.gd", "extends Node\n")
+	_write("art/dot.tscn", "[gd_scene format=3]\n[ext_resource type=\"Texture2D\" path=\"res://art/dot.svg\" id=\"1\"]\n[node name=\"Dot\" type=\"Sprite2D\"]\ntexture = ExtResource(\"1\")\n")
+	has(_client.tool("check_scenes", {"paths": ["art"]}), "Run import_project, then check again.")
+	var output := _client.tool("import_project")
+	has(output, "1 file(s) could not be imported:\n- res://art/bad.png")
+	has(output, "Imported 1 file(s):\n- res://art/dot.svg")
+	has(output, "- res://art/brush.gd.uid")
+	has(_client.tool("check_scenes", {"paths": ["art"]}), "OK: 1 scene")
+	# Godot does not try a failed file again by itself, so its error would be lost.
+	output = _client.tool("import_project")
+	has(output, "- res://art/bad.png")
+	has(output, "Imported 0 file(s). Nothing else was new or changed.")
+	has(output, "Error importing 'res://art/bad.png'")
+	has(_read("art/bad.png.import"), "valid=false")
+	has(_client.tool("import_project", {"seconds": 0}), "Invalid value")
+	_remove(_game.path_join("art"))
+	return true
+
+
 func test_z7_run_gdscript() -> bool:
 	eq(_client.tool("run_gdscript", {"code": "await get_tree().process_frame\nreturn Bus.total + 1"}), "=> 8")
 	has(_client.tool("run_gdscript", {"code": "var a = 1\nnope()"}), "snippet:2")
@@ -641,11 +733,11 @@ func test_z8c_rules_can_be_turned_off() -> bool:
 	has_not(_read("CLAUDE.md"), "## Project rules")
 	check(not FileAccess.file_exists(_game.path_join(".claude/skills/godot-infer-conventions/SKILL.md")), "rules skill removed")
 	check(FileAccess.file_exists(_game.path_join(".ai/rules/scene-scripts.md")), "recorded rules are kept")
-	eq(_client.request("tools/list").result.tools.size(), 7)
+	eq(_client.request("tools/list").result.tools.size(), 9)
 	has(_client.tool("record_rule", {"glob": "a", "title": "t", "note": "n"}), "Unknown tool")
 	_install(["--rules"])
 	has(_read("CLAUDE.md"), "Scene scripts (`.ai/rules/scene-scripts.md`)")
-	eq(_client.request("tools/list").result.tools.size(), 9)
+	eq(_client.request("tools/list").result.tools.size(), 11)
 	return true
 
 
@@ -756,7 +848,7 @@ func _init() -> void:
 	print("= Run Summary")
 	quit(1)
 """)
-	eq(_client.request("tools/list").result.tools.size(), 10)
+	eq(_client.request("tools/list").result.tools.size(), 12)
 	has(_client.tool("run_tests"), "Error: No test scripts found.")
 	_write("checks/test_a.gd", "extends Node\n")
 	_write("checks/helper.gd", "extends Node\n")

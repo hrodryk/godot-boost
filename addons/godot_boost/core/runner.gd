@@ -24,7 +24,7 @@ static func run(args: PackedStringArray, seconds: float, log_name := "child.log"
 
 ## Runs several commands, at most `parallel` at a time, and returns their results in the same order.
 ## Each job is {args, log_name}. With "data_name", the child gets an empty user:// folder of its own.
-## Jobs that had no time to start have an empty output.
+## With "program", that one starts instead of this Godot. Jobs that had no time to start have an empty output.
 static func run_all(jobs: Array[Dictionary], seconds: float, parallel := 1) -> Array[Dictionary]:
 	var results: Array[Dictionary] = []
 	for job in jobs:
@@ -69,8 +69,9 @@ static func run_all(jobs: Array[Dictionary], seconds: float, parallel := 1) -> A
 static func _start(job: Dictionary) -> Dictionary:
 	DirAccess.remove_absolute(_log_path(job))
 	var args: PackedStringArray = PackedStringArray(["--no-header", "--log-file", _log_path(job)]) + job.args
+	var program: String = job.get("program", OS.get_executable_path())
 	if not job.has("data_name"):
-		return OS.execute_with_pipe(OS.get_executable_path(), args, false)
+		return OS.execute_with_pipe(program, args, false)
 	var data_dir := _data_dir(job)
 	_remove_recursive(data_dir)
 	DirAccess.make_dir_recursive_absolute(data_dir)
@@ -79,7 +80,7 @@ static func _start(job: Dictionary) -> Dictionary:
 	var had_value := OS.has_environment(variable)
 	var value := OS.get_environment(variable)
 	OS.set_environment(variable, data_dir)
-	var child := OS.execute_with_pipe(OS.get_executable_path(), args, false)
+	var child := OS.execute_with_pipe(program, args, false)
 	if had_value:
 		OS.set_environment(variable, value)
 	else:

@@ -73,6 +73,7 @@ Your own content stays, including the project rules in `.ai/rules`.
 | `check_scripts` | Compiles scripts and reports errors with file and line |
 | `check_scenes` | Loads scenes and reports missing files, repeated IDs, properties that do not exist, exported nodes that lead nowhere and broken signal connections |
 | `import_project` | Imports new and changed files, and lists what was imported and what failed |
+| `export_project` | Exports the game with one of its presets, lists what went in and what was left out, and starts the result. Checks without export templates by default |
 | `run_project` | Runs the game or a scene for a few seconds and summarizes its errors |
 | `run_tests` | Runs the project's [GUT](https://github.com/bitwes/Gut) tests and reports what failed. Can divide them among several processes, repeat them to find unstable tests, and show what they print. Offered only if the project has GUT |
 | `read_logs` | Reads the game's logs, including runs started from the editor |
@@ -112,6 +113,7 @@ You can edit or delete rule files by hand. Click **Update** in the Godot Boost d
 - `godot-scenes-and-signals`
 - `godot-3d-greybox`, for building and checking 3D levels made of simple blocks
 - `godot-3d-models`, for bringing models and skeletal animations into the game: export, measures, scene, and actions that keep the timing of the game
+- `godot-export`, for making a build: preset, filters, feature tags and what to check
 - `godot-game-balance`, for tuning the game's numbers and simulating many runs before and after a change
 - `godot-performance`
 - `godot-gut-testing`, installed only if the project has the [GUT](https://github.com/bitwes/Gut) addon
@@ -139,11 +141,11 @@ Both parts are optional.
 
 ## Exported games
 
-The addon removes itself from exported games while the plugin is enabled.
+The addon removes itself, `.mcp.json` and `.godot-boost.json` from exported games while the plugin is enabled.
 
 ## Security
 
-`run_gdscript`, `run_project`, `run_tests`, `check_scripts` and `check_scenes` run code from your project, or written by the agent, with your user's permissions. Autoloads start too, so code that writes to `user://` on startup will do so. Keep your agent's approval prompts on for these tools if that is a concern.
+`run_gdscript`, `run_project`, `export_project`, `run_tests`, `check_scripts` and `check_scenes` run code from your project, or written by the agent, with your user's permissions. Autoloads start too, so code that writes to `user://` on startup will do so. Keep your agent's approval prompts on for these tools if that is a concern.
 
 ## Limits
 

@@ -10,11 +10,14 @@
 - New tool, `run_tests`, for projects with the GUT addon. It reports only the failures, with file and line, and names the test scripts that did not run, which GUT skips without failing. With `repeat`, it runs them several times and counts how often each one fails. With `parallel`, it divides them among several processes, each with its own `user://` folder. With `output`, it also shows what the tests print.
 - New tool, `check_scenes`, which loads scenes and reports what is broken in them, including mistakes that Godot ignores in silence: repeated IDs, properties that do not exist, exported nodes whose path leads nowhere, and signal connections to a missing node or method.
 - New tool, `import_project`, which imports new and changed files without the editor, and lists what was imported and what failed.
+- New tool, `export_project`, which exports the game with one of its presets, lists which files went in and which were left out, and starts the result. By default it only checks, without export templates and without replacing a build.
+- New skill, `godot-export`, for making a build: writing the preset, choosing the files, versions with their own behavior, and what to check.
 - `scene_tree` shows the nodes that come from an inherited scene. New options: `layout` for positions, rotations and sizes, `expand` for the inside of instances, and `node` for a single branch.
 - The GUT skill runs tests with `--fixed-fps 60`, so tests that wait for physics or time finish much faster.
 - When the project also uses the [godot-mcp-runtime](https://github.com/Erodenn/godot-mcp-runtime), [MCP for Blender](https://github.com/ahujasid/mcp-for-blender) or [Linear](https://linear.app/docs/mcp) server, the guidelines tell agents how to use it together with Godot Boost.
 - Guidelines for Godot 4.7 and 4.8.
 - The performance skill profiles with a server that controls the running game when there is one, instead of always asking the user.
+- Fixed `.mcp.json` and `.godot-boost.json` going into exported games. The first one has paths of your computer.
 - Fixed the `.tscn` example in the scenes and signals skill, which connected a signal from a node that did not exist.
 - `search_docs` shows the notes and warnings in the Godot 4.8 reference as Markdown.
 - Guidance from other addons: an addon can ship guidelines and skills for agents in a `boost` folder. The dialog lists the addons that do, and includes only the ones you check.

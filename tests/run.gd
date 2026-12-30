@@ -495,7 +495,7 @@ func test_docs_search() -> bool:
 ## Every engine class and member named in the guidelines and skills must exist.
 func _check_documented_apis(docs: Docs) -> void:
 	var files := PackedStringArray()
-	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-models", "skills/godot-game-balance", "skills/godot-gut-testing", "skills/godot-performance", "skills/godot-scenes-and-signals"]:
+	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-models", "skills/godot-export", "skills/godot-game-balance", "skills/godot-gut-testing", "skills/godot-performance", "skills/godot-scenes-and-signals"]:
 		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
 			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
 	var ignored := ["GutTest", "PascalCase"]
@@ -680,7 +680,7 @@ func test_z3_protocol() -> bool:
 	eq(_client.reply_id(), 103)
 	# Multibyte characters arrive whole.
 	has(_client.tool("é✓"), "Unknown tool \"é✓\"")
-	eq(_client.request("tools/list").result.tools.size(), 11)
+	eq(_client.request("tools/list").result.tools.size(), 12)
 	eq(int(_client.request("nope").error.code), -32601)
 	has(_client.tool("nope"), "Unknown tool")
 	has(_client.tool("scene_tree"), "Missing argument \"path\"")
@@ -877,11 +877,11 @@ func test_z8c_rules_can_be_turned_off() -> bool:
 	has_not(_read("CLAUDE.md"), "## Project rules")
 	check(not FileAccess.file_exists(_game.path_join(".claude/skills/godot-infer-conventions/SKILL.md")), "rules skill removed")
 	check(FileAccess.file_exists(_game.path_join(".ai/rules/scene-scripts.md")), "recorded rules are kept")
-	eq(_client.request("tools/list").result.tools.size(), 9)
+	eq(_client.request("tools/list").result.tools.size(), 10)
 	has(_client.tool("record_rule", {"glob": "a", "title": "t", "note": "n"}), "Unknown tool")
 	_install(["--rules"])
 	has(_read("CLAUDE.md"), "Scene scripts (`.ai/rules/scene-scripts.md`)")
-	eq(_client.request("tools/list").result.tools.size(), 11)
+	eq(_client.request("tools/list").result.tools.size(), 12)
 	return true
 
 
@@ -1018,6 +1018,48 @@ settings = ExtResource("3")
 	return true
 
 
+func test_z8c2_export_project() -> bool:
+	has(_client.tool("export_project"), "Error: The project has no export presets.")
+	# The preset in the skill must work as written there. Checking needs no export templates.
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-export/SKILL.md")
+	var preset := RegEx.create_from_string("(?s)```ini\\n(.+?)\\n```").search(skill.replace("\r", "")).get_string(1) + "\n"
+	_write("export_presets.cfg", preset)
+	_write("docs/plan.md", "plan")
+	_write("words/list.txt", "included by the filter")
+	_write("words/list.dat", "not a resource")
+	_write("build/game.exe", "earlier build")
+	var output := _client.tool("export_project", {"run_seconds": 2})
+	for expected in [
+		"Checked the preset \"Windows\" with a temporary pack.", "scenes/ 3", "words/ 1", "Hidden files in it, which the game rarely needs: .godot-boost.json, .mcp.json\n", "\n- docs/ 1 (the whole folder)", "\n- words/ 1: words/list.dat",
+		"Largest: ", "it ran for 2s and was stopped", "hero ready 7",
+	]:
+		has(output, expected)
+	has_not(output, "Cannot open file")
+	has_not(output, "godot_boost/ ")
+	eq(_read("build/game.exe"), "earlier build")
+	check(not FileAccess.file_exists(_game.path_join(".godot/godot_boost/export_check.pck")), "the temporary pack is removed")
+	# What the filters leave out by mistake shows up, although the file is still in the project.
+	_write("export_presets.cfg", preset.replace("docs/*", "docs/*, scenes/prop.tscn"))
+	output = _client.tool("export_project", {"run_seconds": 2})
+	has(output, "\n- scenes/ 1: scenes/prop.tscn")
+	has(output, "res://scenes/prop.tscn")
+	# With the plugin enabled, the addon and its files stay out.
+	var project := _read("project.godot")
+	_write("project.godot", project + "\n[editor_plugins]\n\nenabled=PackedStringArray(\"res://addons/godot_boost/plugin.cfg\")\n")
+	output = _client.tool("export_project", {"run_seconds": 0})
+	has(output, "Files of the project in it: ")
+	has_not(output, "Hidden files")
+	_write("project.godot", project)
+	has(_client.tool("export_project", {"preset": "Mac"}), "Error: There is no preset \"Mac\". Available: Windows")
+	_write("export_presets.cfg", preset.replace("build/game.exe", ""))
+	has(_client.tool("export_project", {"mode": "release"}), "Error: The preset \"Windows\" has no export_path.")
+	_write("export_presets.cfg", preset + preset.replace("preset.0", "preset.1").replace("name=\"Windows\"", "name=\"Demo\""))
+	has(_client.tool("export_project"), "Error: Choose a preset. Available: Windows, Demo")
+	for path in ["export_presets.cfg", "docs", "words", "build"]:
+		_remove(_game.path_join(path))
+	return true
+
+
 func test_z8d_run_tests() -> bool:
 	# Without GUT, the tool is not offered.
 	has(_client.tool("run_tests"), "Unknown tool")
@@ -1036,7 +1078,7 @@ func _init() -> void:
 	print("= Run Summary")
 	quit(1)
 """)
-	eq(_client.request("tools/list").result.tools.size(), 12)
+	eq(_client.request("tools/list").result.tools.size(), 13)
 	has(_client.tool("run_tests"), "Error: No test scripts found.")
 	_write("checks/test_a.gd", "extends Node\n")
 	_write("checks/helper.gd", "extends Node\n")

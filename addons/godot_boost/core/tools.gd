@@ -11,6 +11,7 @@ const Gut := preload("gut.gd")
 const Installer := preload("installer.gd")
 const SceneCheck := preload("scene_check.gd")
 const Importer := preload("importer.gd")
+const Exporter := preload("exporter.gd")
 const RULE_TOOLS: PackedStringArray = ["get_rules", "record_rule"]
 
 const READ_ONLY := {"readOnlyHint": true, "openWorldHint": false}
@@ -71,6 +72,17 @@ const DEFINITIONS: Array[Dictionary] = [
 		"annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
 		"inputSchema": {"type": "object", "properties": {
 			"seconds": {"type": "number", "minimum": 1, "maximum": 1800, "default": 300, "description": "Time limit"},
+		}},
+	},
+	{
+		"name": "export_project",
+		"description": "Exports the game with one of the presets in export_presets.cfg, lists which files went in and which were left out, and starts the result for a few seconds with an empty user:// folder. The default mode only checks: it makes a temporary pack, needs no export templates and replaces nothing. The release and debug modes write to the export_path of the preset, and replace the build that is there.",
+		"annotations": EXECUTES,
+		"inputSchema": {"type": "object", "properties": {
+			"preset": {"type": "string", "default": "", "description": "Name of the preset. Can be omitted when there is only one"},
+			"mode": {"type": "string", "enum": ["check", "release", "debug"], "default": "check"},
+			"seconds": {"type": "number", "minimum": 1, "maximum": 3600, "default": 600, "description": "Time limit for exporting"},
+			"run_seconds": {"type": "number", "minimum": 0, "maximum": 60, "default": 5, "description": "How long to run the result. 0 does not start it"},
 		}},
 	},
 	{
@@ -292,6 +304,10 @@ func _check_scenes(args: Dictionary) -> String:
 
 func _import_project(args: Dictionary) -> String:
 	return Importer.run(args.seconds)
+
+
+func _export_project(args: Dictionary) -> String:
+	return Exporter.run(args.preset, args.mode, args.seconds, args.run_seconds)
 
 
 ## The files with one of the extensions in the requested files and folders, or in the whole project

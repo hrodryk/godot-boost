@@ -61,13 +61,13 @@ static func load_info() -> Dictionary:
 	return info
 
 
-## Project files with one of the extensions. Skips what Godot itself ignores.
+## Project files with one of the extensions, or all of them when there are none. Skips what Godot itself ignores.
 static func list_files(extensions: PackedStringArray, include_addons := false, dir := "res://") -> PackedStringArray:
 	var found := PackedStringArray()
 	if dir != "res://" and (FileAccess.file_exists(dir.path_join(".gdignore")) or FileAccess.file_exists(dir.path_join("project.godot"))):
 		return found
 	for file in DirAccess.get_files_at(dir):
-		if not file.begins_with(".") and file.get_extension() in extensions:
+		if not file.begins_with(".") and (extensions.is_empty() or file.get_extension() in extensions):
 			found.append(dir.path_join(file))
 	for sub in DirAccess.get_directories_at(dir):
 		var path := dir.path_join(sub)

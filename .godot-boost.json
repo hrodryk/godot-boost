@@ -7,6 +7,7 @@
   "skills": [
     ".claude/skills/godot-3d-greybox/SKILL.md",
     ".claude/skills/godot-3d-models/SKILL.md",
+    ".claude/skills/godot-export/SKILL.md",
     ".claude/skills/godot-game-balance/SKILL.md",
     ".claude/skills/godot-infer-conventions/SKILL.md",
     ".claude/skills/godot-performance/SKILL.md",

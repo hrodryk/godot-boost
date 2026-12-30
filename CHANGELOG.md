@@ -4,6 +4,7 @@
 
 - Project rules: agents record the project's conventions in `.ai/rules` with the new `record_rule` tool, and read them with `get_rules` before editing files. The rules are listed in the guidelines, and can be turned off in the dialog.
 - New skill, `godot-3d-greybox`, for building 3D levels from simple blocks in any kind of game, with a check of the measures and of what can be reached.
+- New skill, `godot-3d-models`, for bringing 3D models and skeletal animations into any kind of game: preparing the file, measuring what was imported, building the scene, and fitting the animations to the timing of the game.
 - New skill, `godot-game-balance`, for tuning the numbers of any kind of game: comparing the values, simulating many runs, and measuring before and after a change.
 - New skill, `godot-infer-conventions`, which proposes rules from the existing code.
 - New tool, `run_tests`, for projects with the GUT addon. It reports only the failures, with file and line, and names the test scripts that did not run, which GUT skips without failing. With `repeat`, it runs them several times and counts how often each one fails. With `parallel`, it divides them among several processes, each with its own `user://` folder. With `output`, it also shows what the tests print.

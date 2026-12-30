@@ -53,12 +53,13 @@ The `godot-boost` MCP server runs the project's own Godot. Prefer its tools over
 
 ## Running game
 
-The `godot` MCP server (godot-mcp-runtime) controls the running game. When it is available, divide the work this way, even though both servers have a `run_project` tool:
+The `godot-runtime` MCP server (godot-mcp-runtime) controls the running game. When it is available, divide the work this way, even though both servers have a `run_project` tool:
 
-- Use `godot` for anything visual or interactive: screenshots, simulated input, UI, animations and profiling. Check visible changes with it, because a headless run cannot show them.
-- Use `godot-boost` for documentation, project rules, reading scenes with `scene_tree`, and script checks. Use its `run_project` only as a quick headless check for errors.
-- `godot-boost` does not edit scenes. For changes that are too large to make by hand, use the scene tools of `godot`, while no session is running.
-- End each `godot` session with its `stop_project` before you use the `godot-boost` tools that start Godot. During a session, the project has a temporary autoload that would start in those runs too.
+- Use `godot-runtime` for anything visual or interactive: screenshots, simulated input, UI, animations and profiling. Check visible changes with it, because a headless run cannot show them.
+- Use `godot-boost` for documentation, project rules, reading scenes with `scene_tree`, and checks of scripts and scenes. Use its `run_project` only as a quick headless check for errors.
+- To only see whether a scene renders or an animation moves, `render_movie` of `godot-runtime` returns some frames without starting a session.
+- `godot-boost` does not edit scenes. For changes that are too large to make by hand, use the scene tools of `godot-runtime`, while no session is running.
+- End each `godot-runtime` session with its `stop_project` before you use the `godot-boost` tools that start Godot. During a session, the project has a temporary autoload that would start in those runs too.
 
 ## Blender
 
@@ -70,6 +71,8 @@ The `blender` MCP server controls Blender on the user's computer. When it is ava
 - Object names can end in an import hint: `-col` adds a collision shape, `-colonly` turns the object into one, and `-noimp` skips it. An animation name that ends in `-loop` loops.
 - Godot has to import a new or changed file before a scene can use it. The editor does it when it gets focus. Without the editor, run `import_project`.
 - Instance the imported scene in your own scene instead of changing it, so that exporting again does not lose work.
+- For characters and animations, follow the `godot-3d-models` skill.
+- To read or export a saved `.blend`, prefer the tools that open it in the background, if the server has them. They do not touch the open file, and do not see its unsaved changes. On Windows they can finish the work and never answer. Check whether the file was written, and from then on run `blender --background file.blend --python script.py` in the terminal instead.
 - The open Blender file is the user's work. Ask before deleting or replacing objects you did not create.
 
 ## Linear

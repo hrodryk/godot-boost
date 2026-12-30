@@ -14,6 +14,150 @@ const Gut := preload("res://addons/godot_boost/core/gut.gd")
 const SceneCheck := preload("res://addons/godot_boost/core/scene_check.gd")
 const McpClient := preload("mcp_client.gd")
 
+## Makes models/character.glb: a box with a skeleton and four animations. The feet go back at 1.2 m/s.
+const MODEL_BUILDER := """
+var scene := Node3D.new()
+scene.name = "Character"
+var rig := Node3D.new()
+rig.name = "Rig"
+var skeleton := Skeleton3D.new()
+skeleton.name = "Skeleton3D"
+var bones := {
+	"Hips": ["", Vector3(0, 0.9, 0)], "Spine": ["Hips", Vector3(0, 0.2, 0)], "Head": ["Spine", Vector3(0, 0.4, 0)],
+	"RightUpperArm": ["Spine", Vector3(-0.2, 0.3, 0)], "RightHand": ["RightUpperArm", Vector3(-0.3, 0, 0)],
+	"LeftFoot": ["Hips", Vector3(0.1, -0.9, 0)], "RightFoot": ["Hips", Vector3(-0.1, -0.9, 0)],
+}
+var skin := Skin.new()
+for bone: String in bones:
+	var index := skeleton.add_bone(bone)
+	if bones[bone][0]:
+		skeleton.set_bone_parent(index, skeleton.find_bone(bones[bone][0]))
+	skeleton.set_bone_rest(index, Transform3D(Basis.IDENTITY, bones[bone][1]))
+	skin.add_named_bind(bone, skeleton.get_bone_global_rest(index).affine_inverse())
+skeleton.reset_bone_poses()
+var box := BoxMesh.new()
+box.size = Vector3(0.6, 1.8, 0.4)
+var arrays := box.get_mesh_arrays()
+var weights := PackedFloat32Array()
+var indices := PackedInt32Array()
+for i in arrays[Mesh.ARRAY_VERTEX].size():
+	arrays[Mesh.ARRAY_VERTEX][i] += Vector3(0, 0.9, 0)
+	weights.append_array([1.0, 0.0, 0.0, 0.0])
+	indices.append_array([0, 0, 0, 0])
+arrays[Mesh.ARRAY_WEIGHTS] = weights
+arrays[Mesh.ARRAY_BONES] = indices
+var mesh := ArrayMesh.new()
+mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+mesh.surface_set_material(0, StandardMaterial3D.new())
+var body := MeshInstance3D.new()
+body.name = "Body"
+body.mesh = mesh
+body.skin = skin
+body.skeleton = NodePath("..")
+var player := AnimationPlayer.new()
+player.name = "AnimationPlayer"
+var library := AnimationLibrary.new()
+var hand := Vector3(-0.3, 0, 0)
+var left := Vector3(0.1, -0.9, 0)
+var right := Vector3(-0.1, -0.9, 0)
+var front := Vector3(0, 0, 0.3)
+var up := Vector3(0, 0.15, 0)
+var clips := {
+	"idle-loop": [1.0, {"Spine": {0.0: Vector3(0, 0.2, 0), 0.5: Vector3(0, 0.21, 0), 1.0: Vector3(0, 0.2, 0)}}],
+	"walk-loop": [1.0, {
+		"LeftFoot": {0.0: left + front, 0.5: left - front, 0.75: left + up, 1.0: left + front},
+		"RightFoot": {0.0: right - front, 0.25: right + up, 0.5: right + front, 1.0: right - front},
+	}],
+	"attack": [1.5, {"RightHand": {0.0: hand, 0.6: hand - front, 0.8: hand + front * 2.0, 1.5: hand}}],
+	"lunge": [1.0, {"Hips": {0.0: Vector3(0, 0.9, 0), 1.0: Vector3(0, 0.9, 1.5)}}],
+}
+for clip: String in clips:
+	var animation := Animation.new()
+	animation.length = clips[clip][0]
+	for bone: String in clips[clip][1]:
+		var track := animation.add_track(Animation.TYPE_POSITION_3D)
+		animation.track_set_path(track, "Rig/Skeleton3D:" + bone)
+		for time: float in clips[clip][1][bone]:
+			animation.position_track_insert_key(track, time, clips[clip][1][bone][time])
+	library.add_animation(clip, animation)
+player.add_animation_library("", library)
+add_child(scene)
+scene.add_child(rig)
+rig.add_child(skeleton)
+skeleton.add_child(body)
+scene.add_child(player)
+for node: Node in [rig, skeleton, body, player]:
+	node.owner = scene
+var document := GLTFDocument.new()
+var state := GLTFState.new()
+var error := document.append_from_scene(scene, state)
+if error == OK:
+	error = document.write_to_filesystem(state, "res://models/character.glb")
+return error_string(error)
+"""
+const MODEL_ANIMATOR_CHECK := """
+var character: Node = load("res://characters/character.tscn").instantiate()
+add_child(character)
+var visual: ModelAnimator = character.get_node("Visual")
+var hand: Node3D = character.get_node("Visual/Hand")
+var player := visual.player
+player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+visual.show_movement(0.0)
+player.advance(0.1)
+print(player.current_animation)
+visual.show_movement(3.0)
+player.advance(0.1)
+print(player.current_animation, " at ", player.speed_scale)
+visual.show_phase(&"attack", 0.0, 0.6, 0.3)
+var time := 0.0
+while player.is_playing() and time < 5.0:
+	player.advance(0.01)
+	time += 0.01
+await get_tree().process_frame
+print("holds the pose ", hand.global_position.z < -0.29, " after 0.3 s ", absf(time - 0.3) < 0.02)
+visual.show_phase(&"attack", 0.6, 0.8, 0.1)
+for i in 12:
+	player.advance(0.01)
+await get_tree().process_frame
+print("hand forward ", hand.global_position.z > 0.59)
+visual.show_movement(3.0)
+for i in 30:
+	player.advance(0.01)
+await get_tree().process_frame
+print("the hand goes back ", absf(hand.global_position.z) < 0.01)
+player.add_animation_library(&"shared", load("res://characters/shared_animations.res"))
+print("shared ", player.has_animation(&"shared/walk"))
+"""
+const MODEL_TREE_CHECK := """
+var character: Node = load("res://characters/layered.tscn").instantiate()
+add_child(character)
+var tree: AnimationTree = character.get_node("AnimationTree")
+var hand: Node3D = character.get_node("Visual/Hand")
+var skeleton: Skeleton3D = character.get_node("Visual/Model/Rig/Skeleton3D")
+var foot := skeleton.find_bone("LeftFoot")
+tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+tree.set("parameters/movement/blend_amount", 1.0)
+tree.set("parameters/walk_speed/scale", 1.0)
+tree.set("parameters/action_speed/scale", 0.6 / 0.3)
+tree.set("parameters/action/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+for i in 31:
+	tree.advance(0.01)
+await get_tree().process_frame
+print("the hand acts ", hand.global_position.z < -0.28)
+var before := skeleton.get_bone_global_pose(foot).origin.z
+tree.set("parameters/action_speed/scale", 0.0)
+for i in 10:
+	tree.advance(0.01)
+await get_tree().process_frame
+print("the feet walk ", absf(skeleton.get_bone_global_pose(foot).origin.z - before + 0.12) < 0.02)
+print("it holds the pose ", hand.global_position.z < -0.28)
+tree.set("parameters/action/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FADE_OUT)
+for i in 30:
+	tree.advance(0.01)
+await get_tree().process_frame
+print("it ends ", absf(hand.global_position.z) < 0.01 and not tree.get("parameters/action/active"))
+"""
+
 var _failures := 0
 var _checks := 0
 var _current := ""
@@ -351,7 +495,7 @@ func test_docs_search() -> bool:
 ## Every engine class and member named in the guidelines and skills must exist.
 func _check_documented_apis(docs: Docs) -> void:
 	var files := PackedStringArray()
-	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-game-balance", "skills/godot-gut-testing", "skills/godot-performance", "skills/godot-scenes-and-signals"]:
+	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-models", "skills/godot-game-balance", "skills/godot-gut-testing", "skills/godot-performance", "skills/godot-scenes-and-signals"]:
 		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
 			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
 	var ignored := ["GutTest", "PascalCase"]
@@ -769,6 +913,50 @@ func test_z7b_greybox_skill_examples() -> bool:
 	has(_client.tool("run_gdscript", {"code": probe}), "NOT REACHABLE on the ground.")
 	print("    ", output.replace("\n", "\n    "))
 	_remove(_game.path_join("levels"))
+	return true
+
+
+func test_z7d_models_skill_examples() -> bool:
+	# The scripts and scenes in the skill must work together exactly as written there.
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-3d-models/SKILL.md")
+	var blocks: Array = RegEx.create_from_string("(?s)```\\w*\\n(.+?)\\n```").search_all(skill).map(
+			func(m: RegExMatch) -> String: return m.get_string(1) + "\n")
+	var find := func(start: String) -> String:
+		var index := blocks.find_custom(func(b: String) -> bool: return start in b)
+		return blocks[index] if index != -1 else ""
+	DirAccess.make_dir_recursive_absolute(_game.path_join("models"))
+	eq(_client.tool("run_gdscript", {"code": MODEL_BUILDER}), "=> \"OK\"")
+	has(_client.tool("import_project"), "- res://models/character.glb")
+
+	var measures := _client.tool("run_gdscript", {"code": find.call("var model_path")})
+	for expected in [
+		"Size (0.6, 1.8, 0.4), from (-0.3, 0.0, -0.2) to (0.3, 1.8, 0.2)", "12 triangles, 1 materials", "Skeleton at Rig/Skeleton3D, bones: Hips, ",
+		"\nwalk: 1.00 s, loops, feet match 1.20 m/s", "\nidle: 1.00 s, loops", "\nattack: 1.50 s, plays once, RightHand furthest forward at 0.80 s",
+		"\nlunge: 1.00 s, plays once, TRAVELS (0.0, 0.0, 1.4",
+	]:
+		has(measures, expected)
+	has_not(measures, "ERROR")
+	has_not(measures, "WARNING")
+
+	_write("characters/model_animator.gd", find.call("class_name ModelAnimator"))
+	_write("characters/character.tscn", find.call("[gd_scene"))
+	has(_client.tool("run_gdscript", {"code": find.call("var skeleton_path")}), "=> \"OK\"")
+	# In the second scene, a tree plays the animations.
+	_write("characters/layered.tscn", (find.call("[gd_scene") as String).replace("\n[node name=\"Character\"", "\n[ext_resource type=\"AnimationNodeBlendTree\" path=\"res://characters/character_tree.tres\" id=\"3_tree\"]\n\n[node name=\"Character\"")
+			+ "\n" + find.call("[node name=\"AnimationTree\""))
+	has(_client.tool("check_scripts", {"paths": ["characters"]}), "OK: 1 script")
+	eq(_client.tool("check_scenes", {"paths": ["characters"]}), "OK: 2 scene(s) load without problems.")
+	has(_client.tool("run_gdscript", {"code": find.call("var source :=")}), "OK: ")
+
+	eq(_client.tool("run_gdscript", {"code": MODEL_ANIMATOR_CHECK}), "\n".join([
+		"idle", "walk at 2.0", "holds the pose true after 0.3 s true", "hand forward true", "the hand goes back true", "shared true",
+	]))
+	eq(_client.tool("run_gdscript", {"code": MODEL_TREE_CHECK}), "\n".join([
+		"the hand acts true", "the feet walk true", "it holds the pose true", "it ends true",
+	]))
+	print("    ", measures.replace("\n", "\n    "))
+	for path in ["models", "characters"]:
+		_remove(_game.path_join(path))
 	return true
 
 

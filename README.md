@@ -114,6 +114,7 @@ You can edit or delete rule files by hand. Click **Update** in the Godot Boost d
 
 - `godot-scenes-and-signals`
 - `godot-3d-greybox`, for building and checking 3D levels made of simple blocks
+- `godot-3d-models`, for bringing models and skeletal animations into the game: export, measures, scene, and actions that keep the timing of the game
 - `godot-game-balance`, for tuning the game's numbers and simulating many runs before and after a change
 - `godot-performance`
 - `godot-gut-testing`, installed only if the project has the [GUT](https://github.com/bitwes/Gut) addon

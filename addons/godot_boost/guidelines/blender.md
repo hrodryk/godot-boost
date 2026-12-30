@@ -8,4 +8,6 @@ The `{{blender}}` MCP server controls Blender on the user's computer. When it is
 - Object names can end in an import hint: `-col` adds a collision shape, `-colonly` turns the object into one, and `-noimp` skips it. An animation name that ends in `-loop` loops.
 - Godot has to import a new or changed file before a scene can use it. The editor does it when it gets focus. Without the editor, run `import_project`.
 - Instance the imported scene in your own scene instead of changing it, so that exporting again does not lose work.
+- For characters and animations, follow the `godot-3d-models` skill.
+- To read or export a saved `.blend`, prefer the tools that open it in the background, if the server has them. They do not touch the open file, and do not see its unsaved changes. On Windows they can finish the work and never answer. Check whether the file was written, and from then on run `blender --background file.blend --python script.py` in the terminal instead.
 - The open Blender file is the user's work. Ask before deleting or replacing objects you did not create.

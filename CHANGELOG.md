@@ -7,6 +7,7 @@
 - New skill, `godot-3d-models`, for bringing 3D models and skeletal animations into any kind of game: preparing the file, measuring what was imported, building the scene, and fitting the animations to the timing of the game.
 - New skill, `godot-game-balance`, for tuning the numbers of any kind of game: comparing the values, simulating many runs, and measuring before and after a change.
 - New skill, `godot-infer-conventions`, which proposes rules from the existing code.
+- The guidelines tell agents to load the skills that fit a task before starting it.
 - New tool, `run_tests`, for projects with the GUT addon. It reports only the failures, with file and line, and names the test scripts that did not run, which GUT skips without failing. With `repeat`, it runs them several times and counts how often each one fails. With `parallel`, it divides them among several processes, each with its own `user://` folder. With `output`, it also shows what the tests print.
 - New tool, `check_scenes`, which loads scenes and reports what is broken in them, including mistakes that Godot ignores in silence: repeated IDs, properties that do not exist, exported nodes whose path leads nowhere, and signal connections to a missing node or method.
 - New tool, `import_project`, which imports new and changed files without the editor, and lists what was imported and what failed.

@@ -624,10 +624,10 @@ func test_z2c_shared_configuration() -> bool:
 	_install(["claude", "cursor", "codex", "--shared"])
 	var server: Dictionary = JSON.parse_string(_read(".mcp.json")).mcpServers["godot-boost"]
 	eq(server.command, "${GODOT_PATH:-godot}")
-	has_not(JSON.stringify(server), OS.get_executable_path())
+	has_not(JSON.stringify(server), Installer.server_command().command)
 	has_not(JSON.stringify(server), _game)
 	# The other agents cannot expand these variables.
-	has(_read(".cursor/mcp.json"), OS.get_executable_path())
+	has(_read(".cursor/mcp.json"), Installer.server_command().command)
 	has_not(_read(".codex/config.toml"), "${")
 	# The choice is kept, and installing again changes nothing.
 	has_not(_install([]), "Updated")
@@ -646,7 +646,7 @@ func test_z2d_copilot_and_gemini() -> bool:
 	has(_read("GEMINI.md"), "# Godot Boost guidelines")
 	var gemini: Dictionary = JSON.parse_string(_read(".gemini/settings.json"))
 	eq(gemini.ui.theme, "GitHub")
-	eq(gemini.mcpServers["godot-boost"].command, OS.get_executable_path())
+	eq(gemini.mcpServers["godot-boost"].command, Installer.server_command().command)
 	has_not(_install([]), "Updated")
 	# Copilot can use the shared configuration without Claude Code.
 	_install(["copilot", "--shared"])

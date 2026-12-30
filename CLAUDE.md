@@ -34,6 +34,10 @@ The `godot-boost` MCP server runs the project's own Godot. Prefer its tools over
 - `read_logs`: read it first when the user reports a crash or error.
 - `run_gdscript`: try a small piece of code in the project.
 
+## Skills
+
+This project has skills with detailed instructions for specific kinds of work. Before you start a task, compare it with the descriptions of the available skills, and load each one that fits, even if you think you already know how to do it. Do not wait until you are stuck. When the work moves into another area, check again.
+
 ## Project files
 
 - Never edit `.godot/` or `*.import`. Godot generates them, and `.godot/` stays out of version control.

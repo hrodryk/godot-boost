@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Project rules: agents record the project's conventions in `.ai/rules` with the new `record_rule` tool, and read them with `get_rules` before editing files. The rules are listed in the guidelines, and can be turned off in the dialog.
+- New tool, `project_health`, which finds files that nothing uses, the largest textures and models, and the scenes that load the most with them, and through which files.
 - New skill, `godot-3d-greybox`, for building 3D levels from simple blocks in any kind of game, with a check of the measures and of what can be reached.
 - New skill, `godot-3d-models`, for bringing 3D models and skeletal animations into any kind of game: preparing the file, measuring what was imported, building the scene, and fitting the animations to the timing of the game.
 - New skill, `godot-3d-lighting`, for the light and visual style of any kind of 3D game: environment, shadows, fog, a low-resolution look, and dark places that stay readable. It has a script that takes pictures and measures how much a subject stands out, before and after a change.

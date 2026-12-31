@@ -12,6 +12,7 @@ const Installer := preload("installer.gd")
 const SceneCheck := preload("scene_check.gd")
 const Importer := preload("importer.gd")
 const Exporter := preload("exporter.gd")
+const Health := preload("health.gd")
 const RULE_TOOLS: PackedStringArray = ["get_rules", "record_rule"]
 
 const READ_ONLY := {"readOnlyHint": true, "openWorldHint": false}
@@ -83,6 +84,17 @@ const DEFINITIONS: Array[Dictionary] = [
 			"mode": {"type": "string", "enum": ["check", "release", "debug"], "default": "check"},
 			"seconds": {"type": "number", "minimum": 1, "maximum": 3600, "default": 600, "description": "Time limit for exporting"},
 			"run_seconds": {"type": "number", "minimum": 0, "maximum": 60, "default": 5, "description": "How long to run the result. 0 does not start it"},
+		}},
+	},
+	{
+		"name": "project_health",
+		"description": "Looks at the whole project for files that nothing uses, the largest textures and models, and the scenes that load the most with them, and through which files. Only reads: it changes nothing and runs no code of the project. Use it when the game loads slowly, uses much memory or is large, and for cleaning up. A file listed as unused can still be opened by a name that code builds, so confirm before deleting it.",
+		"annotations": READ_ONLY,
+		"inputSchema": {"type": "object", "properties": {
+			"paths": {"type": "array", "items": {"type": "string"}, "default": [], "description": "Folders to report on. Omit for the whole project except addons. Uses in other folders always count"},
+			"max_texture": {"type": "integer", "minimum": 0, "default": 0, "description": "List every texture with a side above this many pixels, if the project has such a limit. 0 lists the largest ones"},
+			"max_triangles": {"type": "integer", "minimum": 0, "default": 0, "description": "List every model with more triangles than this, if the project has such a limit. 0 lists the largest ones"},
+			"limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 20, "description": "Most files to show in each list"},
 		}},
 	},
 	{
@@ -308,6 +320,18 @@ func _import_project(args: Dictionary) -> String:
 
 func _export_project(args: Dictionary) -> String:
 	return Exporter.run(args.preset, args.mode, args.seconds, args.run_seconds)
+
+
+func _project_health(args: Dictionary) -> String:
+	var folders := PackedStringArray()
+	for requested: String in args.paths:
+		var path := Project.to_res(requested)
+		if path.is_empty():
+			return "Error: Path is outside the project: " + requested
+		if not DirAccess.dir_exists_absolute(path):
+			return "Error: Not a folder: " + requested
+		folders.append(path)
+	return Health.run(folders, args.max_texture, args.max_triangles, args.limit)
 
 
 ## The files with one of the extensions in the requested files and folders, or in the whole project

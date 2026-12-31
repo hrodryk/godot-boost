@@ -907,7 +907,7 @@ func test_z3_protocol() -> bool:
 	eq(_client.reply_id(), 103)
 	# Multibyte characters arrive whole.
 	has(_client.tool("é✓"), "Unknown tool \"é✓\"")
-	eq(_client.request("tools/list").result.tools.size(), 12)
+	eq(_client.request("tools/list").result.tools.size(), 13)
 	eq(int(_client.request("nope").error.code), -32601)
 	has(_client.tool("nope"), "Unknown tool")
 	has(_client.tool("scene_tree"), "Missing argument \"path\"")
@@ -1104,11 +1104,11 @@ func test_z8c_rules_can_be_turned_off() -> bool:
 	has_not(_read("CLAUDE.md"), "## Project rules")
 	check(not FileAccess.file_exists(_game.path_join(".claude/skills/godot-infer-conventions/SKILL.md")), "rules skill removed")
 	check(FileAccess.file_exists(_game.path_join(".ai/rules/scene-scripts.md")), "recorded rules are kept")
-	eq(_client.request("tools/list").result.tools.size(), 10)
+	eq(_client.request("tools/list").result.tools.size(), 11)
 	has(_client.tool("record_rule", {"glob": "a", "title": "t", "note": "n"}), "Unknown tool")
 	_install(["--rules"])
 	has(_read("CLAUDE.md"), "Scene scripts (`.ai/rules/scene-scripts.md`)")
-	eq(_client.request("tools/list").result.tools.size(), 12)
+	eq(_client.request("tools/list").result.tools.size(), 13)
 	return true
 
 
@@ -1504,6 +1504,60 @@ settings = ExtResource("3")
 	return true
 
 
+func test_z6d_project_health() -> bool:
+	_client.tool("import_project")
+	var output := _client.tool("project_health")
+	has_not(output, "ERROR")
+	_write("look/hero_card.gd", "class_name HeroCard\nextends Resource\nconst SKIN := preload(\"skin.tres\")\n# const OLD := preload(\"res://look/old.gd\")\n")
+	_write("look/old.gd", "extends Node\nvar icon := load(\"res://look/old.svg\")\n")
+	_write("look/tool.gd", "extends SceneTree\n")
+	_write("look/hook.gd", "extends Node\n")
+	_write(".hook.json", "{\"script\": \"res://look/hook.gd\"}")
+	_write("look/test_look.gd", "extends Node\n")
+	_write("look/menu.gd", "extends Node\nvar card: HeroCard\nfunc level(number: int) -> Resource:\n\treturn load(\"res://look/levels/level_%d.tscn\" % number)\nfunc sound() -> Resource:\n\treturn load(\"res://look/sounds\".path_join(\"beep.tres\"))\n")
+	_write("look/skin.tres", "[gd_resource type=\"ImageTexture\" format=3]\n[ext_resource type=\"Texture2D\" path=\"res://look/big.png\" id=\"1\"]\n[resource]\nmetadata/a = ExtResource(\"1\")\n")
+	_write("look/sounds/beep.tres", "[gd_resource type=\"Resource\" format=3]\n[resource]\n")
+	_write("look/levels/level_1.tscn", "[gd_scene format=3]\n[node name=\"Level\" type=\"Node\"]\n")
+	_write("look/menu.tscn", "[gd_scene format=3]\n[ext_resource type=\"Script\" path=\"res://look/menu.gd\" id=\"1\"]\n[node name=\"Menu\" type=\"Node\"]\nscript = ExtResource(\"1\")\n")
+	_write("look/old.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"4\"><rect width=\"4\" height=\"4\"/></svg>")
+	_write("look/notes.md", "See old.gd")
+	_write("look/quad.gltf", JSON.stringify({"asset": {"version": "2.0"}, "scenes": [{"nodes": [0, 1]}], "scene": 0, "nodes": [{"mesh": 0}, {"mesh": 0}],
+		"meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+		"accessors": [{"bufferView": 0, "componentType": 5126, "count": 6, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]}],
+		"bufferViews": [{"buffer": 0, "byteLength": 72}],
+		"buffers": [{"byteLength": 72, "uri": "data:application/octet-stream;base64," + Marshalls.raw_to_base64(PackedFloat32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0]).to_byte_array())}]}))
+	Image.create_empty(300, 200, false, Image.FORMAT_RGBA8).save_png(_game.path_join("look/big.png"))
+	has(_client.tool("project_health", {"paths": ["look"]}), "Run import_project first")
+	_client.tool("import_project")
+	output = _client.tool("project_health", {"paths": ["look"]})
+	for expected in [
+		"Looked at 13 file(s).",
+		"- res://look/old.gd, 0.1 kB, named in a document", "- res://look/menu.tscn, ", "- res://look/quad.gltf, ",
+		"Used only by the files above",
+		"- res://look/levels: 1 file(s), named in res://look/menu.gd",
+		"- res://look/big.png: 300 x 200, 240.0 kB, not compressed", "- res://look/quad.gltf: 4 triangles",
+		"- res://look/menu.tscn: 240.", "  - res://look/big.png 240.0 kB, through menu.gd > hero_card.gd > skin.tres",
+	]:
+		has(output, expected.replace("240.0 kB", "0.2 MB").replace("menu.tscn: 240.", "menu.tscn: 0.2 MB in 5 file(s)"))
+	# Tests and tools are started by a person or by a hidden file, and the file that only a comment names is not used.
+	for unexpected in ["test_look.gd", "hook.gd", "tool.gd", "ERROR"]:
+		has_not(output, unexpected)
+	print("    ", output.replace("\n", "\n    "))
+	output = _client.tool("project_health", {"paths": ["look"], "max_texture": 256, "max_triangles": 4, "limit": 1})
+	for expected in ["Textures larger than 256 px on a side (1)", "Models: none has more than 4 triangles.", "… and "]:
+		has(output, expected)
+	# A use in another folder counts, also by UID.
+	var uid := _read("look/old.gd.uid").strip_edges()
+	_write("rooms/user.gd", "extends Node\nvar old := load(\"%s\")\n" % uid)
+	has_not(_client.tool("project_health", {"paths": ["look"]}), "- res://look/old.gd, ")
+	has(_client.tool("project_health", {"paths": ["look/menu.gd"]}), "Error: Not a folder")
+	has(_client.tool("project_health", {"paths": ["../x"]}), "outside the project")
+	DirAccess.remove_absolute(_game.path_join(".hook.json"))
+	for path in ["look", "rooms"]:
+		_remove(_game.path_join(path))
+	return true
+
+
 func test_z8c2_export_project() -> bool:
 	has(_client.tool("export_project"), "Error: The project has no export presets.")
 	# The preset in the skill must work as written there. Checking needs no export templates.
@@ -1564,7 +1618,7 @@ func _init() -> void:
 	print("= Run Summary")
 	quit(1)
 """)
-	eq(_client.request("tools/list").result.tools.size(), 13)
+	eq(_client.request("tools/list").result.tools.size(), 14)
 	has(_client.tool("run_tests"), "Error: No test scripts found.")
 	_write("checks/test_a.gd", "extends Node\n")
 	_write("checks/helper.gd", "extends Node\n")

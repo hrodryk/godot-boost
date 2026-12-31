@@ -74,6 +74,7 @@ Your own content stays, including the project rules in `.ai/rules`.
 | `check_scenes` | Loads scenes and reports missing files, repeated IDs, properties that do not exist, exported nodes that lead nowhere and broken signal connections |
 | `import_project` | Imports new and changed files, and lists what was imported and what failed |
 | `export_project` | Exports the game with one of its presets, lists what went in and what was left out, and starts the result. Checks without export templates by default |
+| `project_health` | Finds files that nothing uses, the largest textures and models, and the scenes that load the most with them. Only reads |
 | `run_project` | Runs the game or a scene for a few seconds and summarizes its errors |
 | `run_tests` | Runs the project's [GUT](https://github.com/bitwes/Gut) tests and reports what failed. Can divide them among several processes, repeat them to find unstable tests, and show what they print. Offered only if the project has GUT |
 | `read_logs` | Reads the game's logs, including runs started from the editor |
@@ -84,6 +85,8 @@ Your own content stays, including the project rules in `.ai/rules`.
 `check_scripts` understands autoloads, unlike `godot --check-only`, which reports them as unknown identifiers.
 
 `check_scenes` also finds mistakes that Godot ignores in silence, such as a connection to a method that was renamed. It creates the scenes without running `_ready()`, so it does not replace `run_project`.
+
+`project_health` follows paths, UIDs, class names and `preload()` through the whole project, without running it. Code can also open files by names that it builds, so check a file before deleting it.
 
 `search_docs` exports the reference from Godot the first time it runs and caches it. It covers the class reference, not the tutorials in the manual.
 

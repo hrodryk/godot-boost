@@ -119,6 +119,7 @@ You can edit or delete rule files by hand. Click **Update** in the Godot Boost d
 - `godot-3d-models`, for bringing models and skeletal animations into the game: export, measures, scene, and actions that keep the timing of the game
 - `godot-audio`, for buses, music, sounds in the world and volume options, with a script that measures the level of every sound
 - `godot-saving`, for saves that survive crashes and new versions, and a world that stays as the player left it, with a script that finds missing and repeated ids
+- `godot-menus-and-controls`, for menus that work with every device and window size, options, and buttons that the player can change, with scripts that find missing buttons and controls that the arrows do not reach
 - `godot-export`, for making a build: preset, filters, feature tags and what to check
 - `godot-game-balance`, for tuning the game's numbers and simulating many runs before and after a change
 - `godot-performance`

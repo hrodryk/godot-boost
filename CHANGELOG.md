@@ -8,6 +8,7 @@
 - New skill, `godot-3d-lighting`, for the light and visual style of any kind of 3D game: environment, shadows, fog, a low-resolution look, and dark places that stay readable. It has a script that takes pictures and measures how much a subject stands out, before and after a change.
 - New skill, `godot-audio`, for the sound of any kind of 2D or 3D game: buses, volume options, music that fades, sounds in the world and variation. It has a script that measures every sound file and finds players on a bus that does not exist.
 - New skill, `godot-saving`, for saves and persistent worlds in any kind of game: safe writing with a backup, old and newer versions, objects that keep their state between levels, slots and settings. It has scripts that check the save code and find objects with a missing or repeated id.
+- New skill, `godot-menus-and-controls`, for the menus of any kind of game: pages with focus for keyboard and controller, options, remapping with a check for conflicts, and texts that show the current button. It has scripts that find actions without a button, controls outside the screen and controls that the arrows do not reach.
 - New skill, `godot-game-balance`, for tuning the numbers of any kind of game: comparing the values, simulating many runs, and measuring before and after a change.
 - New skill, `godot-infer-conventions`, which proposes rules from the existing code.
 - The guidelines tell agents to load the skills that fit a task before starting it.

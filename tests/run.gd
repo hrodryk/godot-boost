@@ -299,6 +299,92 @@ DirAccess.remove_absolute(path.get_base_dir())
 print("%s %s" % [save.status == SaveFile.Status.OK, save.data])
 """
 
+## Uses the menu of the skill as a player would, with keys and with a joypad.
+const MENU_CHECK := """
+var lines := []
+var send := func(event: InputEvent, is_pressed: bool) -> void:
+	event = event.duplicate()
+	if event is InputEventJoypadMotion:
+		event.axis_value = event.axis_value if is_pressed else 0.0
+	else:
+		event.pressed = is_pressed
+	if event is InputEventKey:
+		# A keyboard sends both, and the actions of the menus use the first.
+		event.keycode = event.physical_keycode
+	if event.device == -1:
+		event.device = 0 if event is InputEventJoypadButton or event is InputEventJoypadMotion else InputEventKey.new().device
+	Input.parse_input_event(event)
+	await get_tree().process_frame
+	await get_tree().process_frame
+var tap := func(text: String) -> void:
+	await send.call(Controls.from_text(text), true)
+	await send.call(Controls.from_text(text), false)
+var focus := func() -> String:
+	var owner: Control = get_viewport().gui_get_focus_owner()
+	return "nothing" if owner == null else String(owner.name)
+var enter := "key:%d" % KEY_ENTER
+var escape := "key:%d" % KEY_ESCAPE
+var down := "key:%d" % KEY_DOWN
+Controls.path = "user://menu_check.cfg"
+var other := ConfigFile.new()
+other.set_value("sound", "volume", 70)
+other.save(Controls.path)
+Controls.load_from_file()
+var menu: Node = (load("res://interface/pause_menu.tscn") as PackedScene).instantiate()
+add_child(menu)
+var key: Button = menu.get_node("Pages/Main/Key")
+var pad: Button = menu.get_node("Pages/Main/Pad")
+var hint: Label = menu.get_node("Pages/Main/Hint")
+menu.get_node("Pages/Main/More").pressed.connect(func() -> void: menu.open_page(menu.get_node("Pages/Options")))
+await tap.call("key:%d" % KEY_P)
+lines.append("opens: %s %s %s" % [menu.visible, get_tree().paused, focus.call()])
+await tap.call(down)
+await tap.call(down)
+await tap.call("button:0")
+lines.append("page: %s %s" % [menu.get_node("Pages/Options").visible, focus.call()])
+await tap.call("button:1")
+lines.append("back: %s %s" % [menu.get_node("Pages/Main").visible, focus.call()])
+lines.append("hint on the joypad: %s" % hint.text)
+get_viewport().gui_release_focus()
+var lost: String = focus.call()
+await tap.call(down)
+lines.append("focus returns: %s, then %s" % [lost, focus.call()])
+key.grab_focus()
+await tap.call(enter)
+await tap.call("key:%d" % KEY_K)
+lines.append("new key: %s | %s | %s" % [key.text, hint.text, InputMap.action_get_events(&"jump").map(Controls.to_text)])
+await tap.call(enter)
+await tap.call(escape)
+lines.append("cancel: %s %s" % [key.text, menu.visible])
+await tap.call(enter)
+await tap.call("key:%d" % KEY_E)
+lines.append("conflict: %s" % key.text)
+await tap.call("key:%d" % KEY_E)
+lines.append("swap: %s %s" % [key.text, Controls.get_event_name(Controls.get_event(&"interact", 0))])
+pad.grab_focus()
+await tap.call(enter)
+await tap.call("axis:5:1")
+lines.append("trigger: %s %s" % [pad.text, focus.call()])
+Controls.load_from_file()
+lines.append("after loading: %s %s" % [key.text, pad.text])
+var file := ConfigFile.new()
+file.load(Controls.path)
+lines.append("file: %s %s" % [file.get_value("sound", "volume"), file.get_section_keys("controls")])
+file.set_value("controls", "jump", PackedStringArray(["nonsense", "key:x"]))
+file.set_value("controls", "gone", PackedStringArray(["key:5"]))
+file.save(Controls.path)
+Controls.load_from_file()
+lines.append("damaged: %s" % key.text)
+Controls.reset()
+file = ConfigFile.new()
+file.load(Controls.path)
+lines.append("reset: %s %s %s" % [key.text, pad.text, file.get_sections()])
+await tap.call(escape)
+lines.append("closed: %s %s" % [menu.visible, get_tree().paused])
+DirAccess.remove_absolute(Controls.path)
+print("\\n".join(lines))
+"""
+
 var _failures := 0
 var _checks := 0
 var _current := ""
@@ -636,7 +722,7 @@ func test_docs_search() -> bool:
 ## Every engine class and member named in the guidelines and skills must exist.
 func _check_documented_apis(docs: Docs) -> void:
 	var files := PackedStringArray()
-	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-export", "skills/godot-game-balance", "skills/godot-gut-testing", "skills/godot-performance", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
+	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-export", "skills/godot-game-balance", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
 		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
 			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
 	var ignored := ["GutTest", "PascalCase"]
@@ -1273,6 +1359,90 @@ id = &"harbor_hatch"
 	_write("project.godot", project)
 	for path in ["save", "levels"]:
 		_remove(_game.path_join(path))
+	return true
+
+
+func test_z7i_menus_skill_examples() -> bool:
+	# The menu, the remapping and the checks in the skill must work together exactly as written there.
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-menus-and-controls/SKILL.md")
+	var blocks: Array = RegEx.create_from_string("(?s)```\\w*\\n(.+?)\\n```").search_all(skill.replace("\r", "")).map(
+			func(m: RegExMatch) -> String: return m.get_string(1) + "\n")
+	var find := func(start: String) -> String:
+		var index := blocks.find_custom(func(b: String) -> bool: return start in b)
+		return blocks[index] if index != -1 else ""
+	var actions: String = find.call("NO JOYPAD")
+	has(_client.tool("run_gdscript", {"code": actions}), "ui_accept | Enter, Kp Enter, Space | NO JOYPAD")
+	var project := _read("project.godot")
+	var key := "{\"deadzone\": 0.5, \"events\": [Object(InputEventKey,\"device\":-1,\"physical_keycode\":%d)%s]}\n"
+	var button := ", Object(InputEventJoypadButton,\"device\":-1,\"button_index\":%d)"
+	_write("project.godot", project.replace("[autoload]\n", "[autoload]\nControls=\"*res://interface/controls.gd\"\n") + "\n[input]\n"
+			+ find.call("ui_accept={") + "jump=" + key % [KEY_J, button % 2] + "interact=" + key % [KEY_E, button % 3]
+			+ "pause=" + key % [KEY_P, ""] + "debug=" + key % [KEY_J, ""])
+	_write("interface/controls.gd", find.call("signal bindings_changed"))
+	_write("interface/page_menu.gd", find.call("class_name PageMenu"))
+	_write("interface/remap_button.gd", find.call("class_name RemapButton"))
+	_write("interface/button_text.gd", find.call("extends Label"))
+	var menu := """[gd_scene format=3]
+[ext_resource type="Script" path="res://interface/page_menu.gd" id="1"]
+[ext_resource type="Script" path="res://interface/remap_button.gd" id="2"]
+[ext_resource type="Script" path="res://interface/button_text.gd" id="3"]
+[node name="Menu" type="CanvasLayer" node_paths=PackedStringArray("pages")]
+script = ExtResource("1")
+pages = NodePath("Pages")
+[node name="Pages" type="Control" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+[node name="Main" type="VBoxContainer" parent="Pages"]
+[node name="Hint" type="Label" parent="Pages/Main"]
+script = ExtResource("3")
+template = "Press {jump}, then {interact}"
+[node name="Key" type="Button" parent="Pages/Main"]
+script = ExtResource("2")
+action = &"jump"
+[node name="Pad" type="Button" parent="Pages/Main"]
+script = ExtResource("2")
+action = &"jump"
+device = 1
+[node name="More" type="Button" parent="Pages/Main"]
+text = "Options"
+[node name="Options" type="VBoxContainer" parent="Pages"]
+[node name="Volume" type="HSlider" parent="Pages/Options"]
+custom_minimum_size = Vector2(200, 30)
+"""
+	_write("interface/pause_menu.tscn", menu)
+	_client.tool("import_project")
+	has(_client.tool("check_scripts", {"paths": ["interface"]}), "OK: 4 script")
+	var table := _client.tool("run_gdscript", {"code": actions})
+	for expected in ["pause | P - Physical | NO JOYPAD", "SHARED: J - Physical by jump, debug"]:
+		has(table, expected)
+	check(not "ui_accept | Enter, Kp Enter, Space | NO JOYPAD" in table and "ui_cancel | Escape | Joypad Button 1" in table, "the menu works with a joypad")
+	eq(_client.tool("run_gdscript", {"code": MENU_CHECK}), "\n".join([
+		"opens: true true Key", "page: true Volume", "back: true More", "hint on the joypad: Press X, then Y", "focus returns: nothing, then More",
+		"new key: K | Press K, then E | [\"button:2\", \"key:75\"]", "cancel: K true",
+		"conflict: Used by Interact. Press it again to swap.", "swap: E K", "trigger: RT Pad", "after loading: E RT",
+		"file: 70 [\"jump\", \"interact\"]", "damaged: J", "reset: J X [\"sound\"]", "closed: false false",
+	]))
+	var screens: String = find.call("const SHAPES")
+	eq(_client.tool("run_gdscript", {"code": screens}), "0 problems")
+	# A label that is too wide, a cut text, and a button that the one above does not lead to.
+	_write("interface/pause_menu.tscn", menu + """[node name="Wide" type="Label" parent="Pages/Options"]
+custom_minimum_size = Vector2(1300, 0)
+[node name="Cut" type="Label" parent="Pages/Main"]
+text = "One
+Two"
+max_lines_visible = 1
+[node name="Lost" type="Button" parent="Pages/Main"]
+text = "Lost"
+""")
+	_write("interface/pause_menu.tscn", _read("interface/pause_menu.tscn").replace("text = \"Options\"", "text = \"Options\"\nfocus_neighbor_bottom = NodePath(\".\")"))
+	var problems := _client.tool("run_gdscript", {"code": screens})
+	for expected in ["OUTSIDE THE SCREEN: Wide in Pages/Options at (1152.0, 864.0)", "TEXT CUT: Cut in Pages/Main", "NOT REACHED BY THE ARROWS: Lost in Pages/Main"]:
+		has(problems, expected)
+	has_not(problems, "Wide in Pages/Options at (1512.0, 648.0)")
+	print("    ", (table + "\n" + problems).replace("\n", "\n    "))
+	_write("project.godot", project)
+	_remove(_game.path_join("interface"))
 	return true
 
 

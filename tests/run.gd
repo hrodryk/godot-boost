@@ -495,7 +495,7 @@ func test_docs_search() -> bool:
 ## Every engine class and member named in the guidelines and skills must exist.
 func _check_documented_apis(docs: Docs) -> void:
 	var files := PackedStringArray()
-	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-models", "skills/godot-export", "skills/godot-game-balance", "skills/godot-gut-testing", "skills/godot-performance", "skills/godot-scenes-and-signals"]:
+	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-export", "skills/godot-game-balance", "skills/godot-gut-testing", "skills/godot-performance", "skills/godot-scenes-and-signals"]:
 		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
 			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
 	var ignored := ["GutTest", "PascalCase"]
@@ -956,6 +956,58 @@ func test_z7d_models_skill_examples() -> bool:
 	]))
 	print("    ", measures.replace("\n", "\n    "))
 	for path in ["models", "characters"]:
+		_remove(_game.path_join(path))
+	return true
+
+
+func test_z7e_lighting_skill_examples() -> bool:
+	# The scene, shader and scripts in the skill must work together exactly as written there.
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-3d-lighting/SKILL.md")
+	var blocks: Array = RegEx.create_from_string("(?s)```\\w*\\n(.+?)\\n```").search_all(skill.replace("\r", "")).map(
+			func(m: RegExMatch) -> String: return m.get_string(1) + "\n")
+	var find := func(start: String) -> String:
+		var index := blocks.find_custom(func(b: String) -> bool: return start in b)
+		return blocks[index] if index != -1 else ""
+	_write("look/low_resolution.gdshader", find.call("shader_type"))
+	_write("look/low_resolution.gd", find.call("class_name LowResolution"))
+	_write("look/look.tscn", find.call("[gd_scene"))
+	# The fog begins between the two views.
+	_write("levels/level.tscn", """[gd_scene format=3]
+[ext_resource type="PackedScene" path="res://look/look.tscn" id="1"]
+[sub_resource type="BoxMesh" id="1"]
+size = Vector3(1, 2, 1)
+[sub_resource type="PlaneMesh" id="2"]
+size = Vector2(40, 40)
+[node name="Level" type="Node3D"]
+[node name="Look" parent="." instance=ExtResource("1")]
+[node name="Floor" type="MeshInstance3D" parent="."]
+mesh = SubResource("2")
+[node name="Character" type="Node3D" parent="."]
+[node name="Body" type="MeshInstance3D" parent="Character"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+mesh = SubResource("1")
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 6)
+""")
+	_write("levels/look_check.gd", find.call("extends SceneTree"))
+	has(_client.tool("check_scripts", {"paths": ["look", "levels"]}), "OK: 2 script")
+	eq(_client.tool("check_scenes", {"paths": ["look", "levels"]}), "OK: 2 scene(s) load without problems.")
+	# Nothing is drawn without a screen, so there this part only checks the message.
+	var lines: Array = []
+	OS.execute(OS.get_executable_path(), ["--no-header", "--resolution", "640x360", "--path", _game, "-s", _game.path_join("levels/look_check.gd")], lines, true)
+	var output: String = "".join(lines)
+	if "Run it without --headless" in output:
+		print("    No screen: the pictures were not checked")
+	else:
+		for view in ["current, game", "current, far", "no fog, game", "no fog, far"]:
+			has(output, view + ", Character: difference ")
+			check(FileAccess.file_exists(_game.path_join("levels/%s_Character.png" % view.replace(", ", "_"))), view + " is saved")
+		has_not(output, "ERROR")
+		has_not(output, "WARNING")
+		var differences := RegEx.create_from_string("difference ([\\d.]+)").search_all(output).map(func(m: RegExMatch) -> float: return m.get_string(1).to_float())
+		check(differences.size() == 4 and absf(differences[1] - differences[3]) > absf(differences[0] - differences[2]) + 1.0, "the fog changes the far view more")
+	print("    ", output.strip_edges().replace("\n", "\n    "))
+	for path in ["look", "levels"]:
 		_remove(_game.path_join(path))
 	return true
 

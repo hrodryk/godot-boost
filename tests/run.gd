@@ -249,6 +249,56 @@ for i in 2:
 print("%.2f %s" % [rays.get_distance(Vector3(0, 0, 5), Vector3(0, 0, -5)), rays.get_distance(Vector3(9, 0, 5), Vector3(9, 0, -5))])
 """
 
+const WORLD_CHECK := """
+var path := "user://world_check/slot.json"
+var signals := []
+var load_level := func() -> Node:
+	var level: Node = (load("res://levels/harbor.tscn") as PackedScene).instantiate()
+	signals.clear()
+	for child in level.get_children():
+		child.opened.connect(func() -> void: signals.append(String(child.name)))
+	add_child(level)
+	return level
+var lines := []
+var level: Node = load_level.call()
+level.get_node("Gate").open()
+level.get_node("Gate").open()
+World.set_state_until_reset(&"harbor_hatch", {"open": true})
+World.progress = {"level": &"harbor", "coins": 7}
+lines.append("opens once %s" % (signals == ["Gate"]))
+lines.append("saves %s" % (World.save_game(path) == OK))
+level.free()
+World.start_new_game()
+level = load_level.call()
+lines.append("a new game is clean %s" % (not level.get_node("Gate").is_open and World.progress.is_empty()))
+level.free()
+lines.append("loads %s" % (World.load_game(path) == SaveFile.Status.OK and World.progress == {"level": &"harbor", "coins": 7}))
+level = load_level.call()
+lines.append("the world is back, in silence %s" % (level.get_node("Gate").is_open and level.get_node("Hatch").is_open and signals.is_empty()))
+level.free()
+World.reset_temporary_states()
+level = load_level.call()
+lines.append("a reset undoes only its part %s" % (level.get_node("Gate").is_open and not level.get_node("Hatch").is_open))
+level.free()
+lines.append("a missing save changes nothing %s" % (World.load_game("user://world_check/none.json") == SaveFile.Status.MISSING and World.progress.coins == 7))
+SaveFile.delete(path)
+DirAccess.remove_absolute(path.get_base_dir())
+print("\\n".join(lines))
+"""
+
+## Reads a save of version 1 with the code of version 2.
+const MIGRATION_CHECK := """
+var path := "user://migration_check/slot.json"
+DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+var file := FileAccess.open(path, FileAccess.WRITE)
+file.store_string(JSON.stringify({"version": 1, "data": JSON.from_native({"gold": 12})}))
+file.close()
+var save := SaveFile.read(path)
+SaveFile.delete(path)
+DirAccess.remove_absolute(path.get_base_dir())
+print("%s %s" % [save.status == SaveFile.Status.OK, save.data])
+"""
+
 var _failures := 0
 var _checks := 0
 var _current := ""
@@ -586,7 +636,7 @@ func test_docs_search() -> bool:
 ## Every engine class and member named in the guidelines and skills must exist.
 func _check_documented_apis(docs: Docs) -> void:
 	var files := PackedStringArray()
-	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-export", "skills/godot-game-balance", "skills/godot-gut-testing", "skills/godot-performance", "skills/godot-scenes-and-signals"]:
+	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-export", "skills/godot-game-balance", "skills/godot-gut-testing", "skills/godot-performance", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
 		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
 			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
 	var ignored := ["GutTest", "PascalCase"]
@@ -1171,6 +1221,58 @@ func test_z7g_performance_skill_examples() -> bool:
 	has(_client.tool("check_scripts", {"paths": ["rays"]}), "OK: 1 script")
 	eq(_client.tool("run_gdscript", {"code": RAY_CHECK}), "4.50 inf")
 	_remove(_game.path_join("rays"))
+	return true
+
+
+func test_z7h_saving_skill_examples() -> bool:
+	# The save file, the autoload and the object in the skill must work together exactly as written there.
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-saving/SKILL.md")
+	var blocks: Array = RegEx.create_from_string("(?s)```\\w*\\n(.+?)\\n```").search_all(skill.replace("\r", "")).map(
+			func(m: RegExMatch) -> String: return m.get_string(1) + "\n")
+	var find := func(start: String) -> String:
+		var index := blocks.find_custom(func(b: String) -> bool: return start in b)
+		return blocks[index] if index != -1 else ""
+	var project := _read("project.godot")
+	_write("project.godot", project.replace("[autoload]\n", "[autoload]\nWorld=\"*res://save/world.gd\"\n"))
+	var save_file: String = find.call("class_name SaveFile")
+	_write("save/save_file.gd", save_file)
+	_write("save/world.gd", find.call("func reset_temporary_states"))
+	_write("save/openable.gd", find.call("signal opened"))
+	var level := """[gd_scene format=3]
+[ext_resource type="Script" path="res://save/openable.gd" id="1"]
+[node name="Level" type="Node"]
+[node name="Gate" type="Node" parent="."]
+script = ExtResource("1")
+id = &"harbor_gate"
+[node name="Hatch" type="Node" parent="."]
+script = ExtResource("1")
+id = &"harbor_hatch"
+"""
+	_write("levels/harbor.tscn", level)
+	_client.tool("import_project")
+	has(_client.tool("check_scripts", {"paths": ["save"]}), "OK: 3 script")
+	var files := _client.tool("run_gdscript", {"code": find.call("save_check/slot.json")})
+	eq(files.count(": true"), 9)
+	for word in ["false", "ERROR", "WARNING"]:
+		has_not(files, word)
+	eq(_client.tool("run_gdscript", {"code": WORLD_CHECK}), "\n".join([
+		"opens once true", "saves true", "a new game is clean true", "loads true", "the world is back, in silence true",
+		"a reset undoes only its part true", "a missing save changes nothing true",
+	]))
+	var ids: String = find.call("const LEVELS")
+	has(_client.tool("run_gdscript", {"code": ids}), "2 ids, 0 problems\nharbor_gate\nharbor_hatch")
+	_write("levels/north/tower.tscn", level.replace("harbor_hatch", ""))
+	var problems := _client.tool("run_gdscript", {"code": ids})
+	for expected in ["REPEATED: harbor_gate in harbor.tscn Gate and tower.tscn Gate", "NO ID: tower.tscn Hatch", "2 ids, 2 problems"]:
+		has(problems, expected)
+	# The step from the skill takes the place of the empty function.
+	var start := save_file.find("@warning_ignore")
+	_write("save/save_file.gd", save_file.left(start).replace("VERSION: int = 1", "VERSION: int = 2") + find.call("Version 2 renamed"))
+	has(_client.tool("run_gdscript", {"code": MIGRATION_CHECK}), "true { \"coins\": 12 }")
+	print("    ", (files + "\n" + problems).replace("\n", "\n    "))
+	_write("project.godot", project)
+	for path in ["save", "levels"]:
+		_remove(_game.path_join(path))
 	return true
 
 

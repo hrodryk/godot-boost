@@ -221,7 +221,8 @@ The slider replaces the volume of the bus. Leave these buses at 0 dB in the layo
 
 | Sound | Node |
 |---|---|
-| Music, UI, a narrator | `AudioStreamPlayer` |
+| Music, a narrator | `AudioStreamPlayer` |
+| Buttons and other controls | The theme since Godot 4.8, and `AudioStreamPlayer` before |
 | Something at a place in the world | `AudioStreamPlayer2D` or `AudioStreamPlayer3D` |
 | Ambience of a whole area | `AudioStreamPlayer`, with a few positional sounds on top, such as a drip or a bird |
 
@@ -240,6 +241,18 @@ static func play(player: Node, new_parent: Node) -> void:
 	player.connect(&"finished", player.queue_free)
 	player.call(&"play")
 ```
+
+**Sounds of the interface.** Since Godot 4.8, controls play sounds from their theme, such as `pressed_sound`, `hover_sound` and `focus_sound` of a `Button`. Set them once in the theme of the project, or with `add_theme_sound_override()` for a single control, instead of adding a player to each one. They also play while the tree is paused.
+
+They go to Master, so the volume option of the interface does not reach them until `project.godot` names its bus:
+
+```ini
+[audio]
+
+buses/gui_theme_bus="UI"
+```
+
+The script of step 2 does not list these sounds as players. If the project already has players for its buttons, do not add the theme sounds on top of them.
 
 **Repetition.** A sound heard many times needs variation. Use an `AudioStreamRandomizer` with three or more recordings, plus a small `random_pitch_semitones` and `random_volume_offset_db`. With a single recording, use only the pitch, and keep it subtle.
 

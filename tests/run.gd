@@ -219,6 +219,35 @@ await get_tree().create_timer(1.2).timeout
 print("and then it is freed ", not is_instance_valid(sound))
 """
 
+const THEME_SOUND_CHECK := """
+var button := Button.new()
+button.process_mode = Node.PROCESS_MODE_ALWAYS
+button.add_theme_sound_override(&"pressed_sound", load("res://audio/tone.wav"))
+add_child(button)
+button.grab_focus()
+get_tree().paused = true
+for pressed in [true, false]:
+	var event := InputEventAction.new()
+	event.action = &"ui_accept"
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	await get_tree().process_frame
+await get_tree().create_timer(0.3).timeout
+var peak := func(bus: StringName) -> int: return roundi(AudioServer.get_bus_peak_volume_left_db(AudioServer.get_bus_index(bus), 0))
+print("UI %d Effects %d" % [peak.call(&"UI"), peak.call(&"Effects")])
+"""
+const RAY_CHECK := """
+var body := StaticBody3D.new()
+var shape := CollisionShape3D.new()
+shape.shape = BoxShape3D.new()
+body.add_child(shape)
+add_child(body)
+var rays: Node = load("res://rays/rays.gd").new()
+add_child(rays)
+for i in 2:
+	await get_tree().physics_frame
+print("%.2f %s" % [rays.get_distance(Vector3(0, 0, 5), Vector3(0, 0, -5)), rays.get_distance(Vector3(9, 0, 5), Vector3(9, 0, -5))])
+"""
 
 var _failures := 0
 var _checks := 0
@@ -1121,9 +1150,27 @@ bus = &"Efects"
 		"the first piece plays true", "it changes true", "one player is left true", "it fades to silence true", "the voice lowers the music true",
 		"half is 6 dB less true", "zero is mute true", "the sound outlives its node true", "and then it is freed true",
 	]))
+	if Engine.get_version_info().hex >= 0x040800:
+		# The sounds of the theme go to the bus that the setting names, also during a pause.
+		var project := _read("project.godot")
+		_write("project.godot", project + "\n" + find.call("gui_theme_bus"))
+		eq(_client.tool("run_gdscript", {"code": THEME_SOUND_CHECK}), "UI -6 Effects -200")
+		_write("project.godot", project)
 	print("    ", (measures + "\n" + peaks).replace("\n", "\n    "))
 	for path in ["audio", "levels", "default_bus_layout.tres"]:
 		_remove(_game.path_join(path))
+	return true
+
+
+func test_z7g_performance_skill_examples() -> bool:
+	if Engine.get_version_info().hex < 0x040800:
+		return true
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-performance/SKILL.md")
+	var example := RegEx.create_from_string("(?s)```gdscript\\n(var _query.+?)\\n```").search(skill.replace("\r", "")).get_string(1)
+	_write("rays/rays.gd", "extends Node3D\n\n" + example + "\n")
+	has(_client.tool("check_scripts", {"paths": ["rays"]}), "OK: 1 script")
+	eq(_client.tool("run_gdscript", {"code": RAY_CHECK}), "4.50 inf")
+	_remove(_game.path_join("rays"))
 	return true
 
 

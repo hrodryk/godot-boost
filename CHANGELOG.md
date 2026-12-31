@@ -20,6 +20,7 @@
 - When the project also uses the [godot-mcp-runtime](https://github.com/Erodenn/godot-mcp-runtime), [MCP for Blender](https://github.com/ahujasid/mcp-for-blender) or [Linear](https://linear.app/docs/mcp) server, the guidelines tell agents how to use it together with Godot Boost.
 - Guidelines for Godot 4.7 and 4.8.
 - The performance skill profiles with a server that controls the running game when there is one, instead of always asking the user.
+- The performance skill shows how to reuse the objects of physics queries, including the faster methods of Godot 4.8.
 - Fixed `.mcp.json` and `.godot-boost.json` going into exported games. The first one has paths of your computer.
 - Fixed the `.tscn` example in the scenes and signals skill, which connected a signal from a node that did not exist.
 - `search_docs` shows the notes and warnings in the Godot 4.8 reference as Markdown.

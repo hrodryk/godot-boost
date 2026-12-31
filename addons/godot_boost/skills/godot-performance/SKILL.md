@@ -51,6 +51,22 @@ Read live counters with `Performance.get_monitor(Performance.OBJECT_NODE_COUNT)`
 - Set collision layers and masks so that only relevant pairs are tested.
 - Prefer primitive shapes. Use concave shapes only for static bodies.
 - Reuse a `RayCast2D` or `RayCast3D` node, and disable it when it is not needed.
+- For many queries per frame from code, create the parameters once and change only what is different. Since Godot 4.8, reuse the result too, with the `_into` methods, which also exist in 2D and for shapes and points. In a simple scene, that made a ray about ten times faster than `intersect_ray()`, because no dictionary is created:
+
+```gdscript
+var _query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.new()
+var _hit: PhysicsIntersectRayResult3D = PhysicsIntersectRayResult3D.new()
+
+
+## Call it from _physics_process(). INF when nothing is in the way.
+func get_distance(from: Vector3, to: Vector3) -> float:
+	_query.from = from
+	_query.to = to
+	# When nothing is hit, _hit keeps the values of the last hit.
+	if not get_world_3d().direct_space_state.intersect_ray_into(_query, _hit):
+		return INF
+	return from.distance_to(_hit.position)
+```
 
 ## 5. Rendering
 

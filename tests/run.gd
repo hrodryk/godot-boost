@@ -157,6 +157,68 @@ for i in 30:
 await get_tree().process_frame
 print("it ends ", absf(hand.global_position.z) < 0.01 and not tree.get("parameters/action/active"))
 """
+## Makes three sounds: a tone, one that starts late, and one that is too loud.
+const AUDIO_BUILDER := """
+for sound in [["tone", 2.0, 0.5, 0.0], ["late", 1.0, 0.5, 0.1], ["loud", 1.0, 30.0, 0.0]]:
+	var data := PackedByteArray()
+	var count := int(44100 * sound[1])
+	data.resize(count * 2)
+	for i in count:
+		var value: float = sound[2] * sin(TAU * 441.0 * i / 44100.0) if i >= sound[3] * 44100 else 0.0
+		data.encode_s16(i * 2, int(clampf(value, -1.0, 1.0) * 32767))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = 44100
+	wav.data = data
+	if wav.save_to_wav("res://audio/%s.wav" % sound[0]) != OK:
+		return "FAILED"
+return "OK"
+"""
+const AUDIO_CHECK := """
+var peak := func(bus: StringName) -> float: return AudioServer.get_bus_peak_volume_left_db(AudioServer.get_bus_index(bus), 0)
+var music: Node = load("res://audio/music.gd").new()
+add_child(music)
+var tone: AudioStream = load("res://audio/tone.wav")
+music.play(tone, 0.05)
+music.play(tone, 0.05)
+await get_tree().create_timer(0.3).timeout
+print("the first piece plays ", music.get_child_count() == 1 and absf(peak.call(&"Music") + 6.0) < 0.5)
+music.play(load("res://audio/late.wav"), 0.1)
+music.play(tone, 0.1)
+print("it changes ", music.get_child_count() == 3)
+await get_tree().create_timer(0.4).timeout
+print("one player is left ", music.get_child_count() == 1 and music.get_child(0).stream == tone)
+var alone: float = peak.call(&"Music")
+var voice := AudioStreamPlayer.new()
+voice.stream = tone
+voice.bus = &"Voice"
+add_child(voice)
+voice.play()
+await get_tree().create_timer(0.4).timeout
+var ducked: float = peak.call(&"Music")
+voice.stop()
+music.play(null, 0.1)
+await get_tree().create_timer(0.3).timeout
+print("it fades to silence ", music.get_child_count() == 0)
+print("the voice lowers the music ", ducked < alone - 6.0)
+var effects := AudioServer.get_bus_index(&"Effects")
+BusVolume.apply(&"Effects", 50.0)
+print("half is 6 dB less ", absf(AudioServer.get_bus_volume_db(effects) + 6.02) < 0.01)
+BusVolume.apply(&"Effects", 0.0)
+print("zero is mute ", AudioServer.is_bus_mute(effects))
+var thing := Node3D.new()
+add_child(thing)
+var sound := AudioStreamPlayer3D.new()
+sound.stream = load("res://audio/loud.wav")
+thing.add_child(sound)
+LastSound.play(sound, self)
+thing.queue_free()
+await get_tree().create_timer(0.2).timeout
+print("the sound outlives its node ", is_instance_valid(sound) and sound.playing and not is_instance_valid(thing))
+await get_tree().create_timer(1.2).timeout
+print("and then it is freed ", not is_instance_valid(sound))
+"""
+
 
 var _failures := 0
 var _checks := 0
@@ -495,7 +557,7 @@ func test_docs_search() -> bool:
 ## Every engine class and member named in the guidelines and skills must exist.
 func _check_documented_apis(docs: Docs) -> void:
 	var files := PackedStringArray()
-	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-export", "skills/godot-game-balance", "skills/godot-gut-testing", "skills/godot-performance", "skills/godot-scenes-and-signals"]:
+	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-export", "skills/godot-game-balance", "skills/godot-gut-testing", "skills/godot-performance", "skills/godot-scenes-and-signals"]:
 		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
 			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
 	var ignored := ["GutTest", "PascalCase"]
@@ -1008,6 +1070,55 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 6)
 		check(differences.size() == 4 and absf(differences[1] - differences[3]) > absf(differences[0] - differences[2]) + 1.0, "the fog changes the far view more")
 	print("    ", output.strip_edges().replace("\n", "\n    "))
 	for path in ["look", "levels"]:
+		_remove(_game.path_join(path))
+	return true
+
+
+func test_z7f_audio_skill_examples() -> bool:
+	# The bus layout and the scripts in the skill must work together exactly as written there.
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-audio/SKILL.md")
+	var blocks: Array = RegEx.create_from_string("(?s)```\\w*\\n(.+?)\\n```").search_all(skill.replace("\r", "")).map(
+			func(m: RegExMatch) -> String: return m.get_string(1) + "\n")
+	var find := func(start: String) -> String:
+		var index := blocks.find_custom(func(b: String) -> bool: return start in b)
+		return blocks[index] if index != -1 else ""
+	_write("default_bus_layout.tres", find.call("[gd_resource"))
+	_write("audio/bus_volume.gd", find.call("class_name BusVolume"))
+	_write("audio/last_sound.gd", find.call("class_name LastSound"))
+	_write("audio/music.gd", find.call("## Plays one piece of music"))
+	has(_client.tool("run_gdscript", {"code": AUDIO_BUILDER}), "=> \"OK\"")
+	has(_client.tool("import_project"), "- res://audio/late.wav")
+	_write("levels/level.tscn", """[gd_scene format=3]
+[ext_resource type="AudioStream" path="res://audio/tone.wav" id="1"]
+[node name="Level" type="Node"]
+[node name="Good" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("1")
+volume_db = -6.0
+autoplay = true
+bus = &"Effects"
+[node name="Lost" type="AudioStreamPlayer" parent="."]
+bus = &"Efects"
+""")
+	has(_client.tool("check_scripts", {"paths": ["audio"]}), "OK: 3 script")
+	var measures := _client.tool("run_gdscript", {"code": find.call("const WINDOW_SECONDS")})
+	for expected in [
+		# A sine wave at half of the maximum: 6 dB below it, and 3 more for the average.
+		"res://audio/tone.wav | 2.00 | -9.0 | -6.0 | 0 | \n", "res://audio/late.wav | 1.00 | -9.0 | -6.0 | 100 | not in a scene",
+		"res://audio/loud.wav | 1.00 | -0.2 | 0.0 | 0 | probably distorted, ",
+		"level.tscn ./Good | Effects | -15.0", "level.tscn ./Lost | Efects DOES NOT EXIST, plays on Master | set in code",
+	]:
+		has(measures, expected)
+	has_not(measures, "ERROR")
+	has_not(measures, "WARNING")
+	var peaks := _client.tool("run_gdscript", {"code": (find.call("var peaks") as String).replace("5000", "700")})
+	for expected in ["Master: -12.0 dB", "Effects: -12.0 dB", "Music: silent"]:
+		has(peaks, expected)
+	eq(_client.tool("run_gdscript", {"code": AUDIO_CHECK}), "\n".join([
+		"the first piece plays true", "it changes true", "one player is left true", "it fades to silence true", "the voice lowers the music true",
+		"half is 6 dB less true", "zero is mute true", "the sound outlives its node true", "and then it is freed true",
+	]))
+	print("    ", (measures + "\n" + peaks).replace("\n", "\n    "))
+	for path in ["audio", "levels", "default_bus_layout.tres"]:
 		_remove(_game.path_join(path))
 	return true
 

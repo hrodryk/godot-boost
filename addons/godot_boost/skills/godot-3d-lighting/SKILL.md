@@ -162,9 +162,12 @@ extends CanvasLayer
 
 @onready var _screen: ColorRect = %Screen
 @onready var _original_scale: float = get_viewport().scaling_3d_scale
+@onready var _original_mode: Viewport.Scaling3DMode = get_viewport().scaling_3d_mode
 
 
 func _ready() -> void:
+	# Remove the # if the project uses Godot 4.7 or later. The mode does not exist before.
+	#get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_NEAREST
 	get_viewport().size_changed.connect(_apply)
 	_apply()
 
@@ -172,6 +175,7 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	get_viewport().size_changed.disconnect(_apply)
 	get_viewport().scaling_3d_scale = _original_scale
+	get_viewport().scaling_3d_mode = _original_mode
 
 
 func _apply() -> void:
@@ -182,7 +186,8 @@ func _apply() -> void:
 ```
 
 - `layer = -1` draws it below the UI of the default layer. A `Control` in a layer below it becomes pixelated too.
-- Keep `scaling_3d_mode` in bilinear, and turn off TAA and screen-space antialiasing. They blur the pixels.
+- Since Godot 4.7, the nearest mode of `scaling_3d_mode` keeps every pixel exact. If you want large pixels and no change of colors, it is enough by itself, without the shader and its node. Before 4.7, use bilinear: the shader makes the pixels square, but neighbors mix a little when their size is an even number.
+- Do not use FSR here, and turn off TAA and screen-space antialiasing. They blur the pixels.
 - For hard texture pixels, set `texture_filter` of the material to nearest with mipmaps. Use the same number of texture pixels per meter everywhere, so that no object looks more detailed than the rest.
 - For another effect, keep this structure and replace what `fragment()` does with `color`.
 - Let the player turn off shake, flashes and strong effects, and change the brightness.

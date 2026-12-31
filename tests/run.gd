@@ -1031,7 +1031,11 @@ func test_z7e_lighting_skill_examples() -> bool:
 		var index := blocks.find_custom(func(b: String) -> bool: return start in b)
 		return blocks[index] if index != -1 else ""
 	_write("look/low_resolution.gdshader", find.call("shader_type"))
-	_write("look/low_resolution.gd", find.call("class_name LowResolution"))
+	var low_resolution: String = find.call("class_name LowResolution")
+	has(low_resolution, "\t#get_viewport().scaling_3d_mode")
+	if Engine.get_version_info().hex >= 0x040700:
+		low_resolution = low_resolution.replace("\t#get_viewport()", "\tget_viewport()")
+	_write("look/low_resolution.gd", low_resolution)
 	_write("look/look.tscn", find.call("[gd_scene"))
 	# The fog begins between the two views.
 	_write("levels/level.tscn", """[gd_scene format=3]

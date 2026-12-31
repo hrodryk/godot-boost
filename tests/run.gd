@@ -722,7 +722,7 @@ func test_docs_search() -> bool:
 ## Every engine class and member named in the guidelines and skills must exist.
 func _check_documented_apis(docs: Docs) -> void:
 	var files := PackedStringArray()
-	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-export", "skills/godot-game-balance", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
+	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-export", "skills/godot-game-balance", "skills/godot-game-pacing", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
 		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
 			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
 	var ignored := ["GutTest", "PascalCase"]
@@ -1500,6 +1500,70 @@ settings = ExtResource("3")
 	print("    ", output.strip_edges().replace("\n", "\n    "))
 	eq(_read("data/opponent.tres"), resource)
 	for path in ["data", "levels", "simulation.gd"]:
+		_remove(_game.path_join(path))
+	return true
+
+
+func test_z7j_pacing_skill_example() -> bool:
+	# The script that plays a route must run as written in the skill.
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-game-pacing/SKILL.md")
+	var blocks: Array = RegEx.create_from_string("(?s)```gdscript\\n(.+?)\\n```").search_all(skill)
+	eq(blocks.size(), 1)
+	_write("route.gd", blocks[0].get_string(1) + "\n")
+	# The hall hurts, and both ends of it are safe. Only the careful player recovers before the bridge, which hurts more.
+	_write("levels/player.gd", """extends CharacterBody2D
+var health: float = 100.0
+var is_safe: bool = true
+func _physics_process(delta: float) -> void:
+	velocity = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down") * 200.0
+	move_and_slide()
+	is_safe = position.x < 200.0 or (position.x > 385.0 and position.x < 420.0) or position.x > 600.0
+	health = minf(health + 20.0 * delta, 100.0) if is_safe else health - 62.0 * delta
+""")
+	var level := """[gd_scene format=3]
+[ext_resource type="Script" path="res://levels/player.gd" id="1"]
+[sub_resource type="RectangleShape2D" id="2"]
+size = Vector2(16, 16)
+[sub_resource type="RectangleShape2D" id="3"]
+size = Vector2(20, 400)
+[node name="Level" type="Node2D"]
+[node name="Player" type="CharacterBody2D" parent="."]
+motion_mode = 1
+script = ExtResource("1")
+[node name="Shape" type="CollisionShape2D" parent="Player"]
+shape = SubResource("2")
+[node name="Route" type="Node2D" parent="."]
+[node name="Hall" type="Marker2D" parent="Route"]
+position = Vector2(200, 0)
+[node name="Bridge" type="Marker2D" parent="Route"]
+position = Vector2(400, 0)
+[node name="Exit" type="Marker2D" parent="Route"]
+position = Vector2(650, 0)
+"""
+	_write("levels/level.tscn", level)
+	var play := func() -> String:
+		var lines: Array = []
+		OS.execute(OS.get_executable_path(), ["--headless", "--no-header", "--fixed-fps", "60", "--path", _game, "-s", _game.path_join("route.gd")], lines, true)
+		return "".join(lines).replace("\r", "")
+	var output: String = play.call()
+	print("    ", output.strip_edges().replace("\n", "\n    "))
+	has(output, "careful: { \"finished\": 10 }")
+	has(output, "hurried: { \"lost in Bridge, near (")
+	has(output, "stretch | runs | seconds | health at start, lowest, at end")
+	has(output, "Entrance | 10 | 1.0 (1.0 to 1.0) | 100, 100, 100")
+	has(output, "Bridge | 0\n")
+	has_not(output, "ERROR")
+	has_not(output, "WARNING")
+	# A wall across the hall.
+	_write("levels/level.tscn", level + """[node name="Wall" type="StaticBody2D" parent="."]
+position = Vector2(150, 0)
+[node name="Shape" type="CollisionShape2D" parent="Wall"]
+shape = SubResource("3")
+""")
+	output = play.call()
+	has(output, "careful: { \"stuck in Entrance, near (132.0, ")
+	has_not(output, "ERROR")
+	for path in ["levels", "route.gd"]:
 		_remove(_game.path_join(path))
 	return true
 

@@ -525,6 +525,7 @@ func test_companion_server_detection() -> bool:
 	eq(Installer.find_server("{\"mcpServers\": {\"tasks\": {\"command\": \"npx\", \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.linear.app/mcp/readonly\"]}}}", false, linear), "tasks")
 	eq(Installer.find_server("[mcp_servers.linear]\nurl = \"https://mcp.linear.app/mcp\"\n", true, linear), "linear")
 	eq(Installer.find_server(json, false, linear), "")
+	eq(Installer.find_server("{\"mcpServers\": {\"songs\": {\"command\": \"uvx\", \"args\": [\"--from\", \"git+https://github.com/ZipseLu/lmms-mcp.git@abc\", \"lmms-mcp\"]}}}", false, Installer.COMPANIONS["lmms"]), "songs")
 	eq(Installer.find_server("[mcp_servers.blender]\ncommand = \"uvx\"\nargs = [\"mcp-for-blender\"]\n", true, blender), "blender")
 	return true
 
@@ -740,7 +741,7 @@ func test_docs_search() -> bool:
 ## Every engine class and member named in the guidelines and skills must exist.
 func _check_documented_apis(docs: Docs) -> void:
 	var files := PackedStringArray()
-	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-character-animation", "skills/godot-design-documents", "skills/godot-enemies-and-bosses", "skills/godot-export", "skills/godot-game-balance", "skills/godot-game-pacing", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-playtesting", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
+	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-character-animation", "skills/godot-design-documents", "skills/godot-music", "skills/godot-enemies-and-bosses", "skills/godot-export", "skills/godot-game-balance", "skills/godot-game-pacing", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-playtesting", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
 		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
 			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
 	var ignored := ["GutTest", "PascalCase"]
@@ -804,10 +805,12 @@ func test_z2b_companion_server_guidelines() -> bool:
 	has_not(_read("CLAUDE.md"), "## Linear")
 	config.mcpServers["tasks"] = {"type": "http", "url": "https://mcp.linear.app/mcp"}
 	config.mcpServers["b3d"] = {"command": "uvx", "args": ["mcp-for-blender"]}
+	config.mcpServers["songs"] = {"command": "uvx", "args": ["lmms-mcp"]}
 	_write(".mcp.json", JSON.stringify(config))
 	_install([])
 	has(_read("CLAUDE.md"), "The `b3d` MCP server controls Blender")
 	has(_read("CLAUDE.md"), "The `tasks` MCP server gives access")
+	has(_read("CLAUDE.md"), "The `songs` MCP server writes songs")
 	has(_read("CLAUDE.md"), "Use `live` for anything visual")
 	has_not(_read("CLAUDE.md"), "{{")
 	# Only Claude Code has the server, so the file that Cursor and Codex read stays the same.
@@ -817,6 +820,7 @@ func test_z2b_companion_server_guidelines() -> bool:
 	has_not(_read("CLAUDE.md"), "## Running game")
 	has_not(_read("CLAUDE.md"), "## Blender")
 	has_not(_read("CLAUDE.md"), "## Linear")
+	has_not(_read("CLAUDE.md"), "## LMMS")
 	return true
 
 
@@ -2038,6 +2042,54 @@ func test_z7n_design_documents_skill_examples() -> bool:
 	for path in ["docs", "player"]:
 		_remove(_game.path_join(path))
 	return true
+
+
+func test_z7o_music_skill_examples() -> bool:
+	# The script in the skill must work exactly as written there, except for the files and the length.
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-music/SKILL.md").replace("\r", "")
+	var code := RegEx.create_from_string("(?s)```gdscript\\n(.+?)\\n```\\n").search(skill).get_string(1)
+	# Two times two seconds of a note that never repeats its wave, and a loud one.
+	_write_tone("exports/calm.wav", 176400, 220.3, 0.3)
+	_write_tone("exports/short.wav", 150000, 220.3, 0.3)
+	_write_tone("exports/loud.wav", 44100, 1000.0, 3.0)
+	var folder := _game.path_join("exports")
+	code = code.replace("\"C:/path/calm.wav\": \"res://music/calm.wav\",", "\"%s/calm.wav\": \"res://music/calm.wav\", \"%s/short.wav\": \"res://music/short.wav\"," % [folder, folder])
+	code = code.replace("16 * 4 * 60.0 / 70.0", "4 * 60.0 / 120.0").replace("OTHERS: Array[String] = []", "OTHERS: Array[String] = [\"res://exports/loud.wav\", \"res://exports/missing.wav\"]")
+	var output := _client.tool("run_gdscript", {"code": code})
+	print("    ", output.replace("\n", "\n    "))
+	has(output, "short.wav | NOT MADE: it has 3.40 s, and two times the piece is 4.00 s")
+	has(output, "res://music/calm.wav | 2.000 | -14 | -10.5")
+	has(output, "loops without a click")
+	has(output, "loud.wav | 1.000")
+	has(output, "DISTORTED")
+	has(output, "missing.wav | CANNOT BE READ")
+	has_not(output, "CLICKS")
+	has_not(output, "SCRIPT ERROR")
+	# A cut without joining the ends is heard, so the check has to notice it.
+	output = _client.tool("run_gdscript", {"code": code.replace("JOIN_SECONDS: float = 0.05", "JOIN_SECONDS: float = 0.00001")})
+	has(output, "CLICKS where it loops")
+	_client.tool("run_gdscript", {"code": code})
+	_client.tool("import_project")
+	output = _client.tool("run_gdscript", {"code": "var music: AudioStreamWAV = load(\"res://music/calm.wav\")\nprint(music.loop_mode == AudioStreamWAV.LOOP_FORWARD, \" \", music.loop_begin, \" \", music.loop_end)"})
+	has(output, "true 0 88199")
+	for path in ["exports", "music"]:
+		_remove(_game.path_join(path))
+	return true
+
+
+func _write_tone(path: String, count: int, pitch: float, volume: float) -> void:
+	var data := PackedByteArray()
+	data.resize(count * 4)
+	for i in count:
+		var value := clampi(roundi(sin(TAU * pitch * i / 44100.0) * volume * 32767.0), -32768, 32767)
+		data.encode_s16(i * 4, value)
+		data.encode_s16(i * 4 + 2, value)
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.stereo = true
+	stream.data = data
+	DirAccess.make_dir_recursive_absolute(_game.path_join(path).get_base_dir())
+	stream.save_to_wav(_game.path_join(path))
 
 
 func test_z8e_take_pictures() -> bool:

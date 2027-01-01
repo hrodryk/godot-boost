@@ -271,6 +271,8 @@ The script of step 2 does not list these sounds as players. If the project alrea
 
 ## 6. Music
 
+To compose a piece or make a file loop, follow the `godot-music` skill.
+
 Changing scenes frees the players in them. To keep the music going and fade between pieces, use one autoload, here named `Music`:
 
 ```gdscript

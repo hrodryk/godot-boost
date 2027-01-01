@@ -54,6 +54,7 @@ When these servers are in your project's MCP configuration, the guidelines also 
 - [godot-mcp-runtime](https://github.com/Erodenn/godot-mcp-runtime), which lets agents see and play the running game.
 - [MCP for Blender](https://github.com/ahujasid/mcp-for-blender), which lets agents make 3D models. Its setup adds it to your user settings. To add it to the project for Claude Code, run `claude mcp add --scope project blender uvx mcp-for-blender`.
 - [Linear](https://linear.app/docs/mcp), which lets agents read and update your team's issues. For Claude Code, run `claude mcp add --scope project --transport http linear https://mcp.linear.app/mcp`.
+- [lmms-mcp](https://github.com/ZipseLu/lmms-mcp), which lets agents write music with [LMMS](https://lmms.io). It needs LMMS and uv installed. To add it to the project for Claude Code, run `claude mcp add --scope project lmms -- uvx --python 3.12 --with mcp==2.4.1 --from git+https://github.com/ZipseLu/lmms-mcp.git@7ebc3f48eae57199a31e3a80a42904889879216f lmms-mcp`.
 
 Click **Update** after you add or remove one. Servers in your user settings are not detected.
 
@@ -134,6 +135,7 @@ You can edit or delete rule files by hand. Click **Update** in the Godot Boost d
 - `godot-export`, for making a build: preset, filters, feature tags and what to check
 - `godot-game-balance`, for tuning the game's numbers and simulating many runs before and after a change
 - `godot-game-pacing`, for checking a whole route: time and resources in each stretch, safe points, and places that trap the player, with a script that plays it many times
+- `godot-music`, for composing, exporting and checking original music, with a script that makes loops without clicks and finds distortion
 - `godot-design-documents`, for keeping the design document, plans and README in agreement with each other and with the game, with a script that finds links, files, names and numbers that no longer match
 - `godot-playtesting`, for tests with real people: the question, permission to record, a recorder of events, the guide for who watches, and a script that reads the results of each round
 - `godot-performance`

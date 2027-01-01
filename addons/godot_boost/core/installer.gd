@@ -11,6 +11,7 @@ const COMPANIONS: Dictionary[String, Array] = {
 	# blender-mcp is the former name, and blender_mcp the Python module.
 	"blender": ["mcp-for-blender", "blender-mcp", "blender_mcp"],
 	"linear": ["mcp.linear.app"],
+	"lmms": ["lmms-mcp", "lmms_mcp"],
 }
 ## Agents that read this file can also expand environment variables with a default value in it.
 const SHARED_CONFIG := ".mcp.json"

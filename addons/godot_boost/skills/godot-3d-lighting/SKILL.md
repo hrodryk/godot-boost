@@ -352,5 +352,5 @@ godot --path . --resolution 1920x1080 -s /path/to/look_check.gd
 1. Run `check_scenes` on the scenes you changed, and `run_project` with one of them.
 2. Measure again with the same views, and report the numbers before and after with the pictures.
 3. If a server that controls the running game is available, take screenshots while playing, also while the camera and the lights move. Flicker, light through walls and late shadows do not show in a still picture.
-4. If you added lights with shadows, fog or effects, compare the frame time before and after, on the weakest hardware the game should run on. Follow the `godot-performance` skill if it is too high.
+4. If you added lights with shadows, fog or effects, compare `measure_performance` before and after. Ask the user to try it on the weakest hardware the game should run on. Follow the `godot-performance` skill if it is too high.
 5. Ask the user to judge the result on their screen, in the game. Style is their decision.

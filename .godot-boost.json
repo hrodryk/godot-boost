@@ -5,6 +5,7 @@
   "rules": true,
   "shared": false,
   "skills": [
+    ".claude/skills/godot-3d-environments/SKILL.md",
     ".claude/skills/godot-3d-greybox/SKILL.md",
     ".claude/skills/godot-3d-lighting/SKILL.md",
     ".claude/skills/godot-3d-models/SKILL.md",

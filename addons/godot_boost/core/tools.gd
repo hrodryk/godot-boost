@@ -14,12 +14,27 @@ const Importer := preload("importer.gd")
 const Exporter := preload("exporter.gd")
 const Health := preload("health.gd")
 const Pictures := preload("pictures.gd")
+const Performances := preload("performance.gd")
 const Room := preload("room.gd")
 const Level := preload("level.gd")
 const RULE_TOOLS: PackedStringArray = ["get_rules", "record_rule"]
 
 const READ_ONLY := {"readOnlyHint": true, "openWorldHint": false}
 const EXECUTES := {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
+
+## Shared by the tools that look at a scene.
+const VIEWS := {"type": "array", "default": [], "description": "Where to look from. Omit to use the game's camera. A view with only a name uses it too", "items": {"type": "object", "properties": {
+	"name": {"type": "string", "default": "", "description": "Used in the file name"},
+	"node": {"type": "string", "default": "", "description": "Look at this node, by its path from the scene root. Without position, the camera is placed so that it fits in the picture. In a sequence, the camera goes along with it"},
+	"side": {"type": "string", "enum": ["", "front", "back", "left", "right", "top"], "default": "", "description": "3D, with node: see it straight from its own front, back, left, right or top. Its front is +Z, as in imported models, so choose the model and not a body that faces -Z"},
+	"position": {"type": "array", "items": {"type": "number"}, "default": [], "description": "3D: [x, y, z] of the camera. 2D: [x, y] of the center of the picture. With node, it is the distance from the node"},
+	"look_at": {"type": "array", "items": {"type": "number"}, "default": [], "description": "3D: the [x, y, z] that the camera points at"},
+	"zoom": {"type": "number", "default": 1.0, "description": "2 shows things twice as large, and 0.5 shows more around them. In 3D, only for a node without position"},
+}}}
+const STATES := {"type": "array", "default": [], "description": "Situations to show. Each one loads the scene again and is taken from every view", "items": {"type": "object", "properties": {
+	"name": {"type": "string", "default": "", "description": "Used in the file name"},
+	"code": {"type": "string", "default": "", "description": "GDScript statements that prepare it, after _ready(). The variable scene is the scene root, e.g. scene.get_node(\"Lamp\").visible = false. await works"},
+}}}
 
 const DEFINITIONS: Array[Dictionary] = [
 	{
@@ -166,18 +181,8 @@ const DEFINITIONS: Array[Dictionary] = [
 		"annotations": EXECUTES,
 		"inputSchema": {"type": "object", "properties": {
 			"scene": {"type": "string", "default": "", "description": "Scene to load instead of the main scene"},
-			"views": {"type": "array", "default": [], "description": "Where to look from. Omit to use the game's camera. A view with only a name uses it too", "items": {"type": "object", "properties": {
-				"name": {"type": "string", "default": "", "description": "Used in the file name"},
-				"node": {"type": "string", "default": "", "description": "Look at this node, by its path from the scene root. Without position, the camera is placed so that it fits in the picture. In a sequence, the camera goes along with it"},
-				"side": {"type": "string", "enum": ["", "front", "back", "left", "right", "top"], "default": "", "description": "3D, with node: see it straight from its own front, back, left, right or top. Its front is +Z, as in imported models, so choose the model and not a body that faces -Z"},
-				"position": {"type": "array", "items": {"type": "number"}, "default": [], "description": "3D: [x, y, z] of the camera. 2D: [x, y] of the center of the picture. With node, it is the distance from the node"},
-				"look_at": {"type": "array", "items": {"type": "number"}, "default": [], "description": "3D: the [x, y, z] that the camera points at"},
-				"zoom": {"type": "number", "default": 1.0, "description": "2 shows things twice as large, and 0.5 shows more around them. In 3D, only for a node without position"},
-			}}},
-			"states": {"type": "array", "default": [], "description": "Situations to show. Each one loads the scene again and is taken from every view", "items": {"type": "object", "properties": {
-				"name": {"type": "string", "default": "", "description": "Used in the file name"},
-				"code": {"type": "string", "default": "", "description": "GDScript statements that prepare it, after _ready(). The variable scene is the scene root, e.g. scene.get_node(\"Lamp\").visible = false. await works"},
-			}}},
+			"views": VIEWS,
+			"states": STATES,
 			"wait": {"type": "number", "minimum": 0, "maximum": 60, "default": 1, "description": "Seconds of the game between the code and the pictures. The game is paused while they are taken"},
 			"frames": {"type": "integer", "minimum": 1, "maximum": 24, "default": 1, "description": "More than 1 takes a sequence: this many frames in each picture. The first is taken after wait, so use wait 0 to see an action that the code of the state starts"},
 			"every": {"type": "number", "minimum": 0.016, "maximum": 10, "default": 0.1, "description": "Seconds of the game between the frames of a sequence. For a whole animation, its length divided by the number of frames"},
@@ -185,6 +190,23 @@ const DEFINITIONS: Array[Dictionary] = [
 			"height": {"type": "integer", "minimum": 64, "maximum": 2160, "default": 720},
 			"save_as": {"type": "string", "default": "latest", "description": "Name of this set of pictures. Replaces an earlier set with the same name"},
 			"compare_to": {"type": "string", "default": "", "description": "Name of an earlier set with the same views and states. Shows both side by side and says where they differ"},
+			"seconds": {"type": "number", "minimum": 1, "maximum": 600, "default": 120, "description": "Time limit"},
+		}},
+	},
+	{
+		"name": "measure_performance",
+		"description": "Measures how much a scene costs, from the game's camera or from views that you choose, and in different states: time of the graphics card, draw calls, triangles, video memory, and time of the scripts and physics. Use it before and after a change that adds models, materials, lights, effects or many objects: call it with save_as \"before\", make the change, then call it with save_as \"after\" and compare_to \"before\". A window opens for a moment and closes by itself. Do nothing else on the computer meanwhile, or the times change. The game starts with an empty user:// folder, so saves are not touched.",
+		"annotations": EXECUTES,
+		"inputSchema": {"type": "object", "properties": {
+			"scene": {"type": "string", "default": "", "description": "Scene to load instead of the main scene"},
+			"views": VIEWS,
+			"states": STATES,
+			"wait": {"type": "number", "minimum": 0, "maximum": 60, "default": 1, "description": "Seconds of the game between the code and the measures. The game is paused while the views are measured, and then runs to measure its scripts and physics"},
+			"frames": {"type": "integer", "minimum": 30, "maximum": 1000, "default": 120, "description": "Frames to measure in each view, and again with the game running"},
+			"width": {"type": "integer", "minimum": 64, "maximum": 3840, "default": 1280, "description": "Use the size in which the game is played: the cost of the pixels depends on it"},
+			"height": {"type": "integer", "minimum": 64, "maximum": 2160, "default": 720},
+			"save_as": {"type": "string", "default": "latest", "description": "Name of these measures. Replaces earlier ones with the same name"},
+			"compare_to": {"type": "string", "default": "", "description": "Name of earlier measures with the same scene, size, views and states. Shows both"},
 			"seconds": {"type": "number", "minimum": 1, "maximum": 600, "default": 120, "description": "Time limit"},
 		}},
 	},
@@ -494,20 +516,35 @@ func _check_level(args: Dictionary) -> String:
 
 
 func _take_pictures(args: Dictionary) -> Dictionary:
-	if args.scene:
-		var scene := Project.to_res(args.scene)
-		if scene.is_empty() or not FileAccess.file_exists(scene):
-			return {"text": "Error: Scene not found: " + args.scene, "images": []}
-		args.scene = scene
-	else:
+	var problem := _find_scene(args)
+	if problem:
+		return {"text": problem, "images": []}
+	return Pictures.run(args, _wrap_states(args.states))
+
+
+func _measure_performance(args: Dictionary) -> String:
+	var problem := _find_scene(args)
+	return problem if problem else Performances.run(args, _wrap_states(args.states))
+
+
+## Puts the path of the scene in the arguments, or of the main scene if there is none. Returns what went wrong.
+func _find_scene(args: Dictionary) -> String:
+	if args.scene.is_empty():
 		args.scene = Project.load_info().main_scene
-		if args.scene.is_empty():
-			return {"text": "Error: The project has no main scene. Pass a scene path.", "images": []}
+		return "" if args.scene else "Error: The project has no main scene. Pass a scene path."
+	var scene := Project.to_res(args.scene)
+	if scene.is_empty() or not FileAccess.file_exists(scene):
+		return "Error: Scene not found: " + args.scene
+	args.scene = scene
+	return ""
+
+
+func _wrap_states(given: Array) -> Array[Dictionary]:
 	var states: Array[Dictionary] = []
-	for state: Dictionary in args.states if args.states else [{"name": "", "code": ""}]:
+	for state: Dictionary in given if given else [{"name": "", "code": ""}]:
 		var wrapped := wrap_snippet(state.code, "var scene: Node\n")
 		states.append({"name": state.name, "source": wrapped.source if state.code else "", "offset": wrapped.offset})
-	return Pictures.run(args, states)
+	return states
 
 
 func _run_tests(args: Dictionary) -> String:

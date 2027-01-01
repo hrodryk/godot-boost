@@ -81,7 +81,7 @@ func _rebuild() -> void:
 	($CollisionShape3D as CollisionShape3D).shape = shape
 ```
 
-Each block has its own material, which is fine for a greybox. In the final level, or if draw calls become a problem, share materials between blocks.
+Each block has its own material, which is fine for a greybox. In the final level, or if draw calls become a problem, share materials between blocks. To give the level its final look, follow the `godot-3d-environments` skill.
 
 `CSGBox3D` with `use_collision` also works for a quick sketch, but costs more when there are many.
 

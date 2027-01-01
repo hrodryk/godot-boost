@@ -20,7 +20,7 @@ const PARTS := Vector2i(16, 9)
 
 ## Each state has a name and a source, which can be empty. Returns {text, images}, where each image is {title, data}.
 static func run(args: Dictionary, states: Array[Dictionary]) -> Dictionary:
-	var views: Array = args.views if args.views else [{"name": "game", "node": "", "side": "", "position": [], "look_at": [], "zoom": 1.0}]
+	var views := views_of(args)
 	var problem := _check(args, views, states)
 	if problem:
 		return _error(problem)
@@ -30,10 +30,9 @@ static func run(args: Dictionary, states: Array[Dictionary]) -> Dictionary:
 	DirAccess.make_dir_recursive_absolute(folder)
 	var step := maxi(1, roundi(args.every * FPS))
 	var pictures: Array[Dictionary] = []
-	var job_states: Array[Dictionary] = []
-	for index in states.size():
-		var state := states[index]
-		var files := {}
+	var files: Array[Dictionary] = []
+	for state in states:
+		files.append({})
 		for view: Dictionary in views:
 			var title: String = "%s, %s" % [state.name, view.name] if state.name else view.name
 			var file := folder.path_join(_file_name(title))
@@ -41,41 +40,56 @@ static func run(args: Dictionary, states: Array[Dictionary]) -> Dictionary:
 			if args.frames > 1:
 				DirAccess.make_dir_recursive_absolute(file.get_basename())
 				frames.assign(range(args.frames).map(func(i: int) -> String: return file.get_basename().path_join("%02d.png" % (i + 1))))
-			files[view.name] = frames
+			files[-1][view.name] = frames
 			pictures.append({"title": title, "file": file, "frames": frames})
+	var result := play("pictures", args, views, states, files, {"frames": args.frames, "step": step})
+	return _report(args, pictures, states, result, result.note)
+
+
+## Without views, the one of the game's camera.
+static func views_of(args: Dictionary) -> Array:
+	return args.views if args.views else [{"name": "game", "node": "", "side": "", "position": [], "look_at": [], "zoom": 1.0}]
+
+
+## Opens the scene in a window with one of the scripts in server/, for every state and view. The files say where
+## the result of each view goes, for each state. Returns the result of the run, with a note about the import.
+static func play(helper: String, args: Dictionary, views: Array, states: Array[Dictionary], files: Array[Dictionary], more: Dictionary) -> Dictionary:
+	var job_states: Array[Dictionary] = []
+	for index in states.size():
 		var script := ""
-		if state.source:
+		if states[index].source:
 			script = Runner.work_dir().path_join("state_%d.gd" % index)
-			_write(script, state.source)
-		job_states.append({"name": state.name, "script": script, "files": files})
+			_write(script, states[index].source)
+		job_states.append({"name": states[index].name, "script": script, "files": files[index]})
 
 	var note := Runner.ensure_class_cache()
-	var job := Runner.work_dir().path_join("pictures.json")
+	var job := Runner.work_dir().path_join(helper + ".json")
 	_write(job, JSON.stringify({
 		"scene": args.scene, "views": views, "states": job_states,
-		"wait": args.wait, "frames": args.frames, "step": step, "width": args.width, "height": args.height,
-	}))
+		"wait": args.wait, "width": args.width, "height": args.height,
+	}.merged(more)))
 	# With a fixed frame rate, the same moment of the game is in the picture every time.
 	var command := PackedStringArray([
 		"--path", ProjectSettings.globalize_path("res://"), "--windowed", "--resolution", "%dx%d" % [args.width, args.height],
 		"--fixed-fps", "60", "--disable-vsync", "--audio-driver", "Dummy",
-		"-s", Project.ADDON_DIR.path_join("server/pictures.gd"), "--", job,
+		"-s", Project.ADDON_DIR.path_join("server/%s.gd" % helper), "--", job,
 	])
 	# With its own user:// folder, the game cannot change the player's save. The path is short because
 	# Godot keeps its shader cache there, in names so long that Windows would refuse them.
 	var result: Dictionary = Runner.run_all([{
-		"args": command, "log_name": "pictures.log",
+		"args": command, "log_name": helper + ".log",
 		"data_root": OS.get_temp_dir(), "data_name": "gboost-%d" % OS.get_process_id(),
 	}], args.seconds)[0]
 	for state in job_states:
 		if state.script:
 			DirAccess.remove_absolute(state.script)
 	DirAccess.remove_absolute(job)
-	return _report(args, pictures, states, result, note)
+	result["note"] = note
+	return result
 
 
 static func _check(args: Dictionary, views: Array, states: Array[Dictionary]) -> String:
-	if args.save_as.is_empty() or args.save_as != args.save_as.validate_filename() or args.save_as.begins_with("."):
+	if not is_set_name(args.save_as):
 		return "save_as is used as a folder name. Use letters, numbers, - and _."
 	if args.compare_to:
 		if args.compare_to == args.save_as:
@@ -87,6 +101,15 @@ static func _check(args: Dictionary, views: Array, states: Array[Dictionary]) ->
 		return "%d views in %d states are too many. The limit is %d pictures." % [views.size(), states.size(), MAX_PICTURES]
 	if views.size() * states.size() * args.frames > MAX_FRAMES:
 		return "%d frames of %d views in %d states are too many. The limit is %d in all." % [args.frames, views.size(), states.size(), MAX_FRAMES]
+	return check_views(views, states)
+
+
+static func is_set_name(name: String) -> bool:
+	return not name.is_empty() and name == name.validate_filename() and not name.begins_with(".")
+
+
+## Names the views and states that have no name. Returns what is wrong with them, or an empty text.
+static func check_views(views: Array, states: Array[Dictionary]) -> String:
 	for list: Array in [views, states]:
 		var names := {}
 		for index in list.size():
@@ -117,20 +140,9 @@ static func _check(args: Dictionary, views: Array, states: Array[Dictionary]) ->
 
 
 static func _report(args: Dictionary, pictures: Array[Dictionary], states: Array[Dictionary], result: Dictionary, note: String) -> Dictionary:
-	var output: String = _point_at_code(result.output, states)
-	var issues := Output.parse_issues(output)
-	var issue_text := "\n\n%d distinct issue(s):\n%s" % [issues.size(), Output.format_issues(issues)] if issues else ""
-	if "GODOT_BOOST_NO_SCREEN" in output:
-		return _error("Pictures need a screen, and this computer has none available.")
-	if not "GODOT_BOOST_PICTURES_DONE" in output:
-		var reason := "The pictures were not finished after %ds. Raise seconds, or take fewer." % args.seconds
-		if "GODOT_BOOST_PROBLEM " in output:
-			reason = output.get_slice("GODOT_BOOST_PROBLEM ", 1).get_slice("\n", 0)
-		elif not result.timed_out:
-			reason = "The game ended before the pictures were taken, with exit code %d." % result.exit_code
-			if issues.is_empty():
-				reason += "\n" + Output.tail(output, 20)
-		return _error(reason + issue_text)
+	var outcome := read_outcome(result, states, args.seconds, "pictures")
+	if outcome.error:
+		return _error(outcome.error)
 
 	var lines := PackedStringArray()
 	var images: Array[Dictionary] = []
@@ -159,7 +171,7 @@ static func _report(args: Dictionary, pictures: Array[Dictionary], states: Array
 		if images.size() < MAX_SHOWN:
 			images.append({"title": picture.title, "data": _encode(image)})
 	var text := "%s%d picture(s) of %s, saved as \"%s\":\n%s" % [note, pictures.size(), args.scene, args.save_as, "\n".join(lines)]
-	if "GODOT_BOOST_STUDIO" in output:
+	if "GODOT_BOOST_STUDIO" in result.output:
 		text += "\n\nThe scene has no camera, light or environment, so a plain light was added for the pictures."
 	if args.frames > 1:
 		text += "\n\nEach one has %d frames, %.3f s apart, in rows from left to right. The frames are also saved one by one, in a folder with the same name." % [
@@ -168,7 +180,26 @@ static func _report(args: Dictionary, pictures: Array[Dictionary], states: Array
 		text += "\n\nBelow, \"%s\" is %s and \"%s\" %s." % [args.compare_to, "above" if args.frames > 1 else "on the left", args.save_as, "below it" if args.frames > 1 else "on the right"]
 	if pictures.size() > images.size():
 		text += "\n\nOnly the first %d are shown. Open the files to see the others." % images.size()
-	return {"text": text + issue_text, "images": images}
+	return {"text": text + outcome.issues, "images": images}
+
+
+## Returns {error, issues}: why the run did not finish, or an empty text, and the errors of the game.
+static func read_outcome(result: Dictionary, states: Array[Dictionary], seconds: float, what: String) -> Dictionary:
+	var output: String = _point_at_code(result.output, states)
+	var issues := Output.parse_issues(output)
+	var issue_text := "\n\n%d distinct issue(s):\n%s" % [issues.size(), Output.format_issues(issues)] if issues else ""
+	if "GODOT_BOOST_NO_SCREEN" in output:
+		return {"error": "%s need a screen, and this computer has none available." % what.capitalize(), "issues": ""}
+	if "GODOT_BOOST_VIEWS_DONE" in output:
+		return {"error": "", "issues": issue_text}
+	var reason := "The %s were not finished after %ds. Raise seconds, or take fewer." % [what, seconds]
+	if "GODOT_BOOST_PROBLEM " in output:
+		reason = output.get_slice("GODOT_BOOST_PROBLEM ", 1).get_slice("\n", 0)
+	elif not result.timed_out:
+		reason = "The game ended before the %s were taken, with exit code %d." % [what, result.exit_code]
+		if issues.is_empty():
+			reason += "\n" + Output.tail(output, 20)
+	return {"error": reason + issue_text, "issues": issue_text}
 
 
 ## Puts the frames of a sequence in a single picture, and saves it. Returns {text, image}.

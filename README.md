@@ -83,6 +83,7 @@ Your own content stays, including the project rules in `.ai/rules`.
 | `project_health` | Finds files that nothing uses, the largest textures and models, and the scenes that load the most with them. Only reads |
 | `run_project` | Runs the game or a scene for a few seconds and summarizes its errors |
 | `take_pictures` | Takes pictures of a scene, from the game's camera or from chosen views, in several states or frame by frame, and compares them with earlier ones |
+| `measure_performance` | Measures what a scene costs, from the game's camera or from chosen views, in several states: graphics card, draw calls, triangles, video memory, scripts and physics. Compares it with earlier measures |
 | `run_tests` | Runs the project's [GUT](https://github.com/bitwes/Gut) tests and reports what failed. Can run only those that a change can affect, divide them among several processes, repeat them to find unstable tests, and show what they print. Offered only if the project has GUT |
 | `read_logs` | Reads the game's logs, including runs started from the editor |
 | `run_gdscript` | Runs a piece of GDScript inside the project |
@@ -94,6 +95,8 @@ Your own content stays, including the project rules in `.ai/rules`.
 `check_scenes` also finds mistakes that Godot ignores in silence, such as a connection to a method that was renamed. It creates the scenes without running `_ready()`, so it does not replace `run_project`.
 
 `take_pictures` opens a window for a moment, because Godot draws nothing without one. The game runs in it with an empty `user://` folder, so your saves and settings are not used or changed. The pictures stay in `.godot/godot_boost/pictures`.
+
+`measure_performance` opens a window in the same way. Its times are of a debug run on your computer, so use them to compare two versions, and not as the speed that players get.
 
 `run_tests` remembers with which files each test script passed, in `.godot/godot_boost`. With `changed`, it leaves out the scripts that cannot give another result, or runs only the closest ones to the change. It follows paths, UIDs and class names, so it does not see a file whose whole path is built by code.
 
@@ -128,6 +131,7 @@ You can edit or delete rule files by hand. Click **Update** in the Godot Boost d
 
 - `godot-scenes-and-signals`
 - `godot-3d-greybox`, for building and checking 3D levels made of simple blocks
+- `godot-3d-environments`, for giving a level its final look without changing how it plays: surfaces, reusable pieces and objects, with scripts that compare the collision and find textures with the wrong scale
 - `godot-3d-lighting`, for light, shadows, fog and screen effects, with a script that measures what stands out in the picture
 - `godot-character-animation`, for planning a movement, measuring feet, hands, items and loops, and looking at it frame by frame
 - `godot-3d-models`, for bringing models and skeletal animations into the game: export, measures, scene, and actions that keep the timing of the game

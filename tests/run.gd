@@ -741,7 +741,7 @@ func test_docs_search() -> bool:
 ## Every engine class and member named in the guidelines and skills must exist.
 func _check_documented_apis(docs: Docs) -> void:
 	var files := PackedStringArray()
-	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-character-animation", "skills/godot-design-documents", "skills/godot-music", "skills/godot-enemies-and-bosses", "skills/godot-export", "skills/godot-game-balance", "skills/godot-game-pacing", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-playtesting", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
+	for dir in ["guidelines", "skills/godot-3d-environments", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-character-animation", "skills/godot-design-documents", "skills/godot-music", "skills/godot-enemies-and-bosses", "skills/godot-export", "skills/godot-game-balance", "skills/godot-game-pacing", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-playtesting", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
 		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
 			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
 	var ignored := ["GutTest", "PascalCase"]
@@ -929,7 +929,7 @@ func test_z3_protocol() -> bool:
 	eq(_client.reply_id(), 103)
 	# Multibyte characters arrive whole.
 	has(_client.tool("é✓"), "Unknown tool \"é✓\"")
-	eq(_client.request("tools/list").result.tools.size(), 16)
+	eq(_client.request("tools/list").result.tools.size(), 17)
 	eq(int(_client.request("nope").error.code), -32601)
 	has(_client.tool("nope"), "Unknown tool")
 	has(_client.tool("scene_tree"), "Missing argument \"path\"")
@@ -1126,11 +1126,11 @@ func test_z8c_rules_can_be_turned_off() -> bool:
 	has_not(_read("CLAUDE.md"), "## Project rules")
 	check(not FileAccess.file_exists(_game.path_join(".claude/skills/godot-infer-conventions/SKILL.md")), "rules skill removed")
 	check(FileAccess.file_exists(_game.path_join(".ai/rules/scene-scripts.md")), "recorded rules are kept")
-	eq(_client.request("tools/list").result.tools.size(), 14)
+	eq(_client.request("tools/list").result.tools.size(), 15)
 	has(_client.tool("record_rule", {"glob": "a", "title": "t", "note": "n"}), "Unknown tool")
 	_install(["--rules"])
 	has(_read("CLAUDE.md"), "Scene scripts (`.ai/rules/scene-scripts.md`)")
-	eq(_client.request("tools/list").result.tools.size(), 16)
+	eq(_client.request("tools/list").result.tools.size(), 17)
 	return true
 
 
@@ -1259,6 +1259,91 @@ func test_z6e_build_room_and_check_level() -> bool:
 	has(_client.tool("check_level", field.merged({"start": "Nope"}, true)), "Error: There is no node Nope to start from")
 	has(_client.tool("check_level", field.merged({"jump_height": 1})), "needs both jump_height and jump_distance")
 	_remove(_game.path_join("halls"))
+	return true
+
+
+func test_z7p_environments_skill_examples() -> bool:
+	# The material and scripts in the skill must work together exactly as written there.
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-3d-environments/SKILL.md")
+	var blocks: Array = RegEx.create_from_string("(?s)```\\w*\\n(.+?)\\n```").search_all(skill.replace("\r", "")).map(
+			func(m: RegExMatch) -> String: return m.get_string(1) + "\n")
+	var find := func(start: String) -> String:
+		var index := blocks.find_custom(func(b: String) -> bool: return start in b)
+		return blocks[index] if index != -1 else ""
+	var image := Image.create_empty(64, 64, false, Image.FORMAT_RGB8)
+	DirAccess.make_dir_recursive_absolute(_game.path_join("materials"))
+	image.save_png(_game.path_join("materials/stone.png"))
+	_write("materials/stone.tres", find.call("[gd_resource"))
+	_write("levels/scatter.gd", find.call("class_name Scatter"))
+	var level := """[gd_scene format=3]
+[ext_resource type="Material" path="res://materials/stone.tres" id="1"]
+[ext_resource type="Script" path="res://levels/scatter.gd" id="2"]
+[ext_resource type="Texture2D" path="res://materials/stone.png" id="3"]
+[sub_resource type="StandardMaterial3D" id="own"]
+albedo_texture = ExtResource("3")
+[sub_resource type="BoxMesh" id="floor"]
+size = Vector3(8, 1, 8)
+[sub_resource type="BoxShape3D" id="solid"]
+size = Vector3(8, 1, 8)
+[sub_resource type="PlaneMesh" id="even"]
+size = Vector2(2, 2)
+[sub_resource type="PlaneMesh" id="long"]
+size = Vector2(8, 2)
+[sub_resource type="BoxMesh" id="pebble"]
+size = Vector3(0.1, 0.1, 0.1)
+[node name="Level" type="Node3D"]
+[node name="Floor" type="StaticBody3D" parent="."]
+[node name="Mesh" type="MeshInstance3D" parent="Floor"]
+mesh = SubResource("floor")
+surface_material_override/0 = ExtResource("1")
+[node name="Shape" type="CollisionShape3D" parent="Floor"]
+shape = SubResource("solid")
+[node name="Even" type="MeshInstance3D" parent="."]
+mesh = SubResource("even")
+surface_material_override/0 = SubResource("own")
+[node name="Long" type="MeshInstance3D" parent="."]
+mesh = SubResource("long")
+surface_material_override/0 = SubResource("own")
+[node name="Pebbles" type="MultiMeshInstance3D" parent="."]
+script = ExtResource("2")
+mesh = SubResource("pebble")
+count = 200
+area = Vector2(8, 8)
+keep_free = Array[Rect2]([Rect2(-1, -4, 2, 8)])
+"""
+	_write("levels/level.tscn", level)
+	has(_client.tool("import_project"), "stone.png")
+	has(_client.tool("check_scripts", {"paths": ["levels"]}), "OK: 1 script")
+	eq(_client.tool("check_scenes", {"paths": ["levels"]}), "OK: 1 scene(s) load without problems.")
+	# The same arrangement every time, and nothing in the way. Without a screen, Godot does not keep the places.
+	var places := "var all := []\nfor i in 2:\n\tvar level: Node = load(\"res://levels/level.tscn\").instantiate()\n\tadd_child(level)\n\tvar copies: MultiMesh = level.get_node(\"Pebbles\").multimesh\n\tall.append(range(copies.instance_count).map(func(j: int) -> Vector3: return copies.get_instance_transform(j).origin))\n\tlevel.free()\nvar far: bool = all[0].all(func(p: Vector3) -> bool: return absf(p.x) >= 1.0 and absf(p.x) <= 4.0)\nFileAccess.open(\"res://levels/places.txt\", FileAccess.WRITE).store_string(str([all[0] == all[1], all[0].size() > 100, all[0].size() < 200, far]))"
+	if "need a screen" in _client.tool("take_pictures", {"scene": "levels/level.tscn", "width": 320, "height": 180, "wait": 0, "states": [{"code": places}]}):
+		print("    No screen: the places were not checked")
+	else:
+		eq(_read("levels/places.txt"), "[true, true, true, true]")
+
+	var solid := {"code": find.call("solid_before.json")}
+	eq(_client.tool("run_gdscript", solid), "Recorded 1 solid shapes.")
+	# Another name and another look are no difference. Another place is one.
+	_write("levels/level.tscn", level.replace("\"Floor\"", "\"Ground\""))
+	eq(_client.tool("run_gdscript", solid), "1 solid shapes, 0 differences.")
+	_write("levels/level.tscn", level.replace("type=\"StaticBody3D\" parent=\".\"]", "type=\"StaticBody3D\" parent=\".\"]\nposition = Vector3(0, 0.5, 0)"))
+	var output := _client.tool("run_gdscript", solid)
+	has(output, "GONE: Floor, level.tscn BoxShape3D (")
+	has(output, "NEW: Floor, level.tscn BoxShape3D (")
+	has(output, "1 solid shapes, 2 differences.")
+	_write("levels/level.tscn", level)
+
+	output = _client.tool("run_gdscript", {"code": find.call("const EXPECTED")})
+	print("    ", output.replace("\n", "\n    "))
+	has(output, "3 surfaces with a texture, 1 with another scale or stretched.")
+	has(output, "Long, stone.png: 16 pixels for each meter, STRETCHED 4.0 times")
+	has(output, "1 surfaces without a texture: Pebbles")
+	has(output, "MIXED FILTERS: 1 nearest, 2 smooth.")
+	has_not(output, "ERROR")
+	DirAccess.remove_absolute(_game.path_join(".godot/solid_before.json"))
+	for path in ["levels", "materials", ".godot/godot_boost/pictures"]:
+		_remove(_game.path_join(path))
 	return true
 
 
@@ -2013,7 +2098,7 @@ func _physics_process(_delta: float) -> void:
 		# The mesh of this model only follows the hips, which the walk does not move.
 		eq(pictures.count("NOTHING MOVES"), 2)
 		has_not(pictures, "EMPTY")
-	for path in ["models", "characters"]:
+	for path in ["models", "characters", ".godot/godot_boost/pictures"]:
 		_remove(_game.path_join(path))
 	return true
 
@@ -2236,6 +2321,90 @@ polygon = PackedVector2Array(-20, -20, 20, -20, 20, 20, -20, 20)
 	return true
 
 
+func test_z8f_measure_performance() -> bool:
+	_write("cost/many.gd", """extends Node3D
+@export var is_shared := false
+func _ready() -> void:
+	FileAccess.open("user://save.txt", FileAccess.WRITE).store_string("x")
+	var mesh := BoxMesh.new()
+	mesh.material = StandardMaterial3D.new()
+	for i in 50:
+		var box := MeshInstance3D.new()
+		box.mesh = mesh if is_shared else mesh.duplicate()
+		box.position = Vector3(i % 10 - 5, i / 10 - 2, 0)
+		add_child(box)
+func _process(_delta: float) -> void:
+	OS.delay_usec(3000)
+func _physics_process(_delta: float) -> void:
+	OS.delay_usec(6000)
+""")
+	var scene := """[gd_scene format=3]
+[ext_resource type="Script" path="res://cost/many.gd" id="1"]
+[node name="Many" type="Node3D"]
+script = ExtResource("1")
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 12)
+[node name="Light" type="DirectionalLight3D" parent="."]
+"""
+	_write("cost/many.tscn", scene)
+	for wrong: Array in [
+		[{"scene": "nope.tscn"}, "Scene not found"], [{"compare_to": "before"}, "There are no measures called \"before\". Available: none"],
+		[{"save_as": "../x"}, "save_as is used as a file name"], [{"save_as": "a", "compare_to": "a"}, "must be different"],
+		[{"views": [{"side": "left"}]}, "side needs a node, and no position"], [{"frames": 2}, "Invalid value for \"frames\""],
+	]:
+		has(_client.tool("measure_performance", wrong[0]), wrong[1])
+	var job := {"scene": "cost/many.tscn", "width": 320, "height": 180, "wait": 0.1, "frames": 30, "save_as": "before",
+		"views": [{"name": "game"}, {"name": "away", "position": [0, 0, 12], "look_at": [0, 0, 20]}]}
+	var output := _client.tool("measure_performance", job)
+	print("    ", output.replace("\n", "\n    "))
+	if "need a screen" in output:
+		print("    No screen: nothing was measured")
+		_remove(_game.path_join("cost"))
+		return true
+	has_not(output, "issue(s)")
+	var cells := func(text: String, view: String) -> Array:
+		for line in text.split("\n"):
+			if line.begins_with("| %s |" % view):
+				return Array(line.split("|")).map(func(c: String) -> String: return c.strip_edges())
+		return range(9).map(func(_i: int) -> String: return "")
+	var time := func(text: String, label: String) -> float: return text.get_slice(label, 1).to_float()
+	var game: Array = cells.call(output, "game")
+	eq([game[4], game[6], game[7]], ["50", "50", "600"])
+	eq(cells.call(output, "away")[4], "0")
+	has(output, "- Visible MeshInstance3D: 50, with 50 different meshes and 1 different materials")
+	# Each time goes to the part of the game that takes it.
+	var process: float = time.call(output, "timers: ")
+	var physics: float = time.call(output, "_physics_process(): ")
+	check(process >= 3.0 and process < 5.5, "time of _process() %s" % process)
+	check(physics >= 6.0 and physics < 9.0, "time of _physics_process() %s" % physics)
+	check(time.call(output, "navigation engines: ") < 2.0, "time of the engine")
+	check(not FileAccess.file_exists(OS.get_data_dir().path_join("Godot/app_userdata/%s/save.txt" % _game.get_file())), "the save of the player is not touched")
+
+	_write("cost/many.tscn", scene.replace("script = ExtResource(\"1\")", "script = ExtResource(\"1\")\nis_shared = true"))
+	output = _client.tool("measure_performance", job.merged({"save_as": "after", "compare_to": "before", "views": [{"name": "game"}, {"name": "new", "node": "Camera3D"}]}, true))
+	print("    ", output.replace("\n", "\n    "))
+	# Only Forward+ draws copies together.
+	eq(cells.call(output, "game")[4], "50 → 1 (-98%)" if "forward_plus" in output else "50")
+	has(output, "50, with 50 → 1 (-98%) different meshes")
+	has(output, "Not in \"before\": new.")
+	has(output, " ≈ ")
+	has_not(output, "CAREFUL")
+	has(_client.tool("measure_performance", job.merged({"width": 400, "save_as": "wide", "compare_to": "before"}, true)), "CAREFUL: \"before\" was measured with another size")
+	has(_client.tool("measure_performance", job.merged({"states": [{"name": "bad", "code": "nope()"}]}, true)), "code of the state bad:1")
+	# 2D, in several states.
+	output = _client.tool("measure_performance", {"scene": "scenes/main.tscn", "width": 320, "height": 180, "wait": 0, "frames": 30, "states": [{"name": "full"}, {"name": "empty", "code": "for child in scene.get_children():\n\tchild.free()"}]})
+	has(output, "| full, game |")
+	has(output, "State empty:")
+	has(output, "- Nodes: 1\n")
+	# A game that goes to another scene while it is measured says so, and the next state starts again.
+	output = _client.tool("measure_performance", job.merged({"views": [], "states": [{"name": "leaves", "code": "get_tree().create_timer(0.3, false).timeout.connect(get_tree().change_scene_to_file.bind(\"res://scenes/prop.tscn\"))"}, {"name": "stays"}]}, true))
+	has(output.get_slice("State leaves:", 1).get_slice("State stays:", 0), "CAREFUL: the game changed to another scene")
+	has_not(output.get_slice("State stays:", 1), "CAREFUL")
+	has(output.get_slice("State stays:", 1), "- Nodes: 53")
+	_remove(_game.path_join("cost"))
+	return true
+
+
 func test_z6d_project_health() -> bool:
 	_client.tool("import_project")
 	var output := _client.tool("project_health")
@@ -2350,7 +2519,7 @@ func _init() -> void:
 	print("= Run Summary")
 	quit(1)
 """)
-	eq(_client.request("tools/list").result.tools.size(), 17)
+	eq(_client.request("tools/list").result.tools.size(), 18)
 	has(_client.tool("run_tests"), "Error: No test scripts found.")
 	_write("checks/test_a.gd", "extends Node\n")
 	_write("checks/helper.gd", "extends Node\n")

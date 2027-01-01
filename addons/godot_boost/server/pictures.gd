@@ -35,7 +35,8 @@ func _run() -> void:
 			print("GODOT_BOOST_PROBLEM ", problem)
 			quit(1)
 			return
-	print("GODOT_BOOST_PICTURES_DONE")
+	_finish()
+	print("GODOT_BOOST_VIEWS_DONE")
 	quit()
 
 
@@ -91,12 +92,29 @@ func _take_state(state: Dictionary) -> String:
 			var problem: String = await _take_view(scene, view, state.files[view.name][index], SETTLE_FRAMES if index == 0 else NEXT_SETTLE_FRAMES)
 			if problem:
 				return "View \"%s\": %s" % [view.name, problem]
-	scene.free()
+	paused = was_paused
+	var state_problem: String = await _finish_state(scene, state)
+	if state_problem:
+		return state_problem
+	if is_instance_valid(scene):
+		scene.free()
+	# The one that the game changed to meanwhile.
+	if current_scene:
+		current_scene.free()
 	if studio:
 		studio.free()
 	paused = false
 	await process_frame
 	return ""
+
+
+## For scripts that do more than pictures with each state, after its views. The scene is running again.
+func _finish_state(_scene: Node, _state: Dictionary) -> String:
+	return ""
+
+
+func _finish() -> void:
+	pass
 
 
 func _take_view(scene: Node, view: Dictionary, file: String, settle_frames: int) -> String:
@@ -126,13 +144,19 @@ func _take_view(scene: Node, view: Dictionary, file: String, settle_frames: int)
 				var place := _places[view.name]
 				camera.global_transform = Transform3D(place.basis, place.origin + target.global_position)
 		camera.make_current()
-	for i in settle_frames:
-		await RenderingServer.frame_post_draw
-	var image := root.get_texture().get_image()
+	var problem: String = await _record(scene, file, settle_frames)
 	if camera:
 		camera.free()
 		if game_camera:
 			game_camera.make_current()
+	return problem
+
+
+## Saves what the current camera shows.
+func _record(_scene: Node, file: String, settle_frames: int) -> String:
+	for i in settle_frames:
+		await RenderingServer.frame_post_draw
+	var image := root.get_texture().get_image()
 	image.convert(Image.FORMAT_RGB8)
 	var error := image.save_png(file)
 	return "" if error == OK else "the picture could not be saved: " + error_string(error)

@@ -9,7 +9,9 @@ Measure first. Do not rewrite code for speed without a number that shows it is t
 
 ## 1. Find the bottleneck
 
-If a server that controls the running game is available, profile the game with it while the problem happens. Otherwise, ask the user to check the editor's Debugger > Profiler and Monitors. A headless run renders nothing, so it can only measure script and physics time.
+Start with `measure_performance`, from the views and in the states where the problem happens. It separates the graphics card, the drawing, the scripts and the physics, and counts what is drawn.
+
+If the problem needs someone to play, and a server that controls the running game is available, profile the game with it while the problem happens. Otherwise, ask the user to check the editor's Debugger > Profiler and Monitors. A headless run renders nothing, so it can only measure script and physics time.
 
 | Symptom | Likely cause |
 |---|---|
@@ -72,7 +74,7 @@ func get_distance(from: Vector3, to: Vector3) -> float:
 
 - 3D: use `visibility_range_end`, mesh LOD, occlusion culling, baked lighting, and few lights with shadows.
 - 2D: put sprites in an atlas so they batch, and avoid large overlapping transparent areas.
-- Share materials. For a different value per object, use an `instance uniform` in the shader instead of duplicating the material.
+- Share meshes and materials. Forward+ draws copies together when both are the same resource. Mobile and Compatibility only do it for a `MultiMesh`. For a different value per object, use an `instance uniform` in the shader instead of duplicating the material.
 
 ## 6. Loading
 
@@ -80,4 +82,4 @@ Load large scenes with `ResourceLoader.load_threaded_request()`, poll `load_thre
 
 ## 7. Confirm
 
-Measure again under the same conditions, and report both numbers. Revert a change that did not help.
+Measure again under the same conditions, with `compare_to` in `measure_performance`, and report both numbers. Revert a change that did not help.

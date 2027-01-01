@@ -722,7 +722,7 @@ func test_docs_search() -> bool:
 ## Every engine class and member named in the guidelines and skills must exist.
 func _check_documented_apis(docs: Docs) -> void:
 	var files := PackedStringArray()
-	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-export", "skills/godot-game-balance", "skills/godot-game-pacing", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
+	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-enemies-and-bosses", "skills/godot-export", "skills/godot-game-balance", "skills/godot-game-pacing", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
 		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
 			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
 	var ignored := ["GutTest", "PascalCase"]
@@ -1565,6 +1565,161 @@ shape = SubResource("3")
 	has_not(output, "ERROR")
 	for path in ["levels", "route.gd"]:
 		_remove(_game.path_join(path))
+	return true
+
+
+func test_z7k_enemies_skill_examples() -> bool:
+	# The scripts in the skill must work together exactly as written there.
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-enemies-and-bosses/SKILL.md")
+	var blocks: Array = RegEx.create_from_string("(?s)```gdscript\\n(.+?)\\n```").search_all(skill.replace("\r", "")).map(
+			func(m: RegExMatch) -> String: return m.get_string(1) + "\n")
+	eq(blocks.size(), 6)
+	for block: String in blocks:
+		var m := RegEx.create_from_string("^class_name (\\w+)").search(block)
+		_write("opponents/%s.gd" % (m.get_string(1).to_snake_case() if m else "attack_check"), block)
+	# A swing that can be left, one that is too quick to avoid, and one that never gets there.
+	var attack := "[gd_resource type=\"Resource\" format=3]\n[ext_resource type=\"Script\" path=\"res://opponents/opponent_attack.gd\" id=\"1\"]\n[resource]\nscript = ExtResource(\"1\")\n"
+	_write("opponents/swing.tres", attack + "name = &\"swing\"\n")
+	_write("opponents/snap.tres", attack + "name = &\"snap\"\nwarning_time = 0.2\n")
+	_write("opponents/short.tres", attack + "name = &\"short\"\nmax_distance = 200.0\nmin_distance = 150.0\n")
+	var header := """[gd_scene format=3]
+[ext_resource type="Script" path="res://opponents/boss.gd" id="1"]
+[ext_resource type="Script" path="res://opponents/boss_phase.gd" id="2"]
+[ext_resource type="Script" path="res://opponents/opponent_attack.gd" id="3"]
+[ext_resource type="Resource" path="res://opponents/swing.tres" id="4"]
+[ext_resource type="Resource" path="res://opponents/snap.tres" id="5"]
+[ext_resource type="Resource" path="res://opponents/short.tres" id="6"]
+[sub_resource type="CircleShape2D" id="1"]
+radius = 12.0
+[sub_resource type="Resource" id="2"]
+script = ExtResource("2")
+attacks = Array[ExtResource("3")]([ExtResource("4")])
+[sub_resource type="Resource" id="3"]
+script = ExtResource("2")
+starts_at = 0.5
+attacks = Array[ExtResource("3")]([ExtResource("5"), ExtResource("6")])
+"""
+	_write("opponents/opponent.tscn", header + """[node name="Opponent" type="CharacterBody2D"]
+motion_mode = 1
+collision_layer = 2
+script = ExtResource("1")
+phases = Array[ExtResource("2")]([SubResource("2"), SubResource("3")])
+max_health = 10.0
+[node name="Shape" type="CollisionShape2D" parent="."]
+shape = SubResource("1")
+""")
+	has(_client.tool("check_scripts", {"paths": ["opponents"]}), "OK: 6 script")
+	eq(_client.tool("check_scenes", {"paths": ["opponents"]}), "OK: 1 scene(s) load without problems.")
+	var play := func(script: String) -> String:
+		var lines: Array = []
+		OS.execute(OS.get_executable_path(), ["--headless", "--no-header", "--fixed-fps", "60", "--path", _game, "-s", _game.path_join(script)], lines, true)
+		return "".join(lines).replace("\r", "")
+	var output: String = play.call("opponents/attack_check.gd")
+	print("    ", output.strip_edges().replace("\n", "\n    "))
+	for expected in [
+		"swing from 24: still is hit, back avoids it, aside avoids it, closer is hit\n", "swing from 60: still is hit, back avoids it",
+		"snap from 24: still is hit, back is hit, aside is hit, closer is hit, NO ANSWER", "short from 150: still avoids it, NEVER HITS",
+	]:
+		has(output, expected)
+	has_not(output, "ERROR")
+	# A whole life: walls, a hit from behind, giving up, one hit per attack, turns, phases, stun and reset.
+	_write("opponents/life.gd", """extends SceneTree
+class Target extends Node2D:
+	var hits := 0
+	var dead := false
+	func take_damage(_amount: float, _from: Node2D) -> void:
+		hits += 1
+	func is_dead() -> bool:
+		return dead
+var target := Target.new()
+func _initialize() -> void:
+	_run.call_deferred()
+func wait(seconds: float) -> void:
+	for i in roundi(seconds * 60):
+		await physics_frame
+func say(what: String, value: Variant) -> void:
+	print(what, ": ", value)
+func make(at: Vector2, turns: AttackTurns = null) -> Boss:
+	var boss: Boss = load("res://opponents/opponent.tscn").instantiate()
+	boss.position = at
+	boss.target = target
+	boss.turns = turns
+	root.add_child(boss)
+	return boss
+func _run() -> void:
+	await process_frame
+	root.add_child(target)
+	var wall := StaticBody2D.new()
+	var shape := CollisionShape2D.new()
+	shape.shape = RectangleShape2D.new()
+	shape.shape.size = Vector2(10, 400)
+	wall.add_child(shape)
+	wall.position = Vector2(100, 0)
+	root.add_child(wall)
+	target.position = Vector2(200, 0)
+	var boss := make(Vector2.ZERO)
+	await wait(0.5)
+	say("through the wall", boss.state)
+	wall.position = Vector2(5000, 0)
+	target.position = Vector2(-200, 0)
+	await wait(0.5)
+	say("behind", boss.state)
+	boss.take_damage(1, target)
+	say("hit from behind", boss.state)
+	await wait(4.0)
+	say("hits while still", target.hits > 0)
+	target.position = Vector2(3000, 0)
+	await wait(6.0)
+	say("gave up at home", [boss.state, boss.position.length() < 15.0])
+	target.position = boss.position + boss.facing * 50.0
+	target.hits = 0
+	await wait(1.2)
+	say("one hit per attack", target.hits)
+	boss.take_damage(100)
+	say("strong hit", [boss.health, boss.phase, boss.state])
+	boss.take_damage(100)
+	say("safe while changing", boss.health)
+	await wait(1.6)
+	say("stunned twice", [boss.stun(0.5), boss.stun(0.5)])
+	await wait(0.6)
+	say("immune", boss.stun(0.5))
+	boss.take_damage(100)
+	say("dead", boss.state)
+	boss.reset()
+	say("again", [boss.health, boss.phase, boss.state, boss.position.length() < 1.0])
+	target.dead = true
+	await wait(1.0)
+	say("target dead", boss.state)
+	target.dead = false
+	boss.free()
+	var turns := AttackTurns.new()
+	root.add_child(turns)
+	target.position = Vector2.ZERO
+	var group: Array[Boss] = [make(Vector2(-50, 0), turns), make(Vector2(-40, 30), turns), make(Vector2(-40, -30), turns)]
+	var most := 0
+	var who := {}
+	for i in 600:
+		await physics_frame
+		var now := group.filter(func(one: Boss) -> bool: return one.state in [Opponent.State.WARNING, Opponent.State.ATTACK])
+		most = maxi(most, now.size())
+		for one: Boss in now:
+			who[one] = true
+	say("at once", [most, who.size()])
+	for one in group:
+		one.free()
+	say("turns taken", turns._attacking.size())
+	quit()
+""")
+	output = play.call("opponents/life.gd")
+	print("    ", output.strip_edges().replace("\n", "\n    "))
+	for expected in [
+		"through the wall: 0\n", "behind: 0\n", "hit from behind: 1\n", "hits while still: true", "gave up at home: [0, true]", "one hit per attack: 1\n",
+		"strong hit: [5.0, 1, 6]", "safe while changing: 5.0", "stunned twice: [true, false]", "immune: false", "dead: 7", "again: [10.0, 0, 0, true]",
+		"target dead: 0", "at once: [1, 3]", "turns taken: 0",
+	]:
+		has(output, expected)
+	has_not(output, "ERROR")
+	_remove(_game.path_join("opponents"))
 	return true
 
 

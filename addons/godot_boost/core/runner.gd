@@ -23,7 +23,8 @@ static func run(args: PackedStringArray, seconds: float, log_name := "child.log"
 
 
 ## Runs several commands, at most `parallel` at a time, and returns their results in the same order.
-## Each job is {args, log_name}. With "data_name", the child gets an empty user:// folder of its own.
+## Each job is {args, log_name}. With "data_name", the child gets an empty user:// folder of its own,
+## inside "data_root" if there is one.
 ## With "program", that one starts instead of this Godot. Jobs that had no time to start have an empty output.
 static func run_all(jobs: Array[Dictionary], seconds: float, parallel := 1) -> Array[Dictionary]:
 	var results: Array[Dictionary] = []
@@ -93,7 +94,7 @@ static func _log_path(job: Dictionary) -> String:
 
 
 static func _data_dir(job: Dictionary) -> String:
-	return work_dir().path_join("user_data").path_join(job.data_name)
+	return job.get("data_root", work_dir().path_join("user_data")).path_join(job.data_name)
 
 
 static func _remove_recursive(path: String) -> void:

@@ -204,7 +204,7 @@ Dark is a mood, not missing information. Even in the worst case, the player shou
 
 ## 7. Measure what can be seen
 
-This script takes pictures with the subject, without it, and with it in plain white and black, which gives its outline. It then compares the subject with what is behind it. Save it in a temporary folder outside the project, and change the constants:
+To only look at the scene, or compare it before and after a change, use `take_pictures`. To know how much something stands out, measure it. This script takes pictures with the subject, without it, and with it in plain white and black, which gives its outline. It then compares the subject with what is behind it. Save it in a temporary folder outside the project, and change the constants:
 
 ```gdscript
 extends SceneTree

@@ -13,6 +13,7 @@ const SceneCheck := preload("scene_check.gd")
 const Importer := preload("importer.gd")
 const Exporter := preload("exporter.gd")
 const Health := preload("health.gd")
+const Pictures := preload("pictures.gd")
 const RULE_TOOLS: PackedStringArray = ["get_rules", "record_rule"]
 
 const READ_ONLY := {"readOnlyHint": true, "openWorldHint": false}
@@ -108,6 +109,31 @@ const DEFINITIONS: Array[Dictionary] = [
 		}},
 	},
 	{
+		"name": "take_pictures",
+		"description": "Takes pictures of a scene and returns them: from the game's camera or from views that you choose, in 2D or 3D, and in different states. Use it to see how a level, a model, a light or a screen looks, and to compare before and after a change: call it with save_as \"before\", make the change, then call it with save_as \"after\" and compare_to \"before\". A window opens for a moment and closes by itself. The game starts with an empty user:// folder, so saves are not touched.",
+		"annotations": EXECUTES,
+		"inputSchema": {"type": "object", "properties": {
+			"scene": {"type": "string", "default": "", "description": "Scene to load instead of the main scene"},
+			"views": {"type": "array", "default": [], "description": "Where to look from. Omit to use the game's camera. A view with only a name uses it too", "items": {"type": "object", "properties": {
+				"name": {"type": "string", "default": "", "description": "Used in the file name"},
+				"node": {"type": "string", "default": "", "description": "Look at this node, by its path from the scene root. Without position, the camera is placed so that it fits in the picture"},
+				"position": {"type": "array", "items": {"type": "number"}, "default": [], "description": "3D: [x, y, z] of the camera. 2D: [x, y] of the center of the picture. With node, it is the distance from the node"},
+				"look_at": {"type": "array", "items": {"type": "number"}, "default": [], "description": "3D: the [x, y, z] that the camera points at"},
+				"zoom": {"type": "number", "default": 1.0, "description": "2D only: 2 shows things twice as large"},
+			}}},
+			"states": {"type": "array", "default": [], "description": "Situations to show. Each one loads the scene again and is taken from every view", "items": {"type": "object", "properties": {
+				"name": {"type": "string", "default": "", "description": "Used in the file name"},
+				"code": {"type": "string", "default": "", "description": "GDScript statements that prepare it, after _ready(). The variable scene is the scene root, e.g. scene.get_node(\"Lamp\").visible = false. await works"},
+			}}},
+			"wait": {"type": "number", "minimum": 0, "maximum": 60, "default": 1, "description": "Seconds of the game between the code and the pictures. The game is paused while they are taken"},
+			"width": {"type": "integer", "minimum": 64, "maximum": 3840, "default": 1280},
+			"height": {"type": "integer", "minimum": 64, "maximum": 2160, "default": 720},
+			"save_as": {"type": "string", "default": "latest", "description": "Name of this set of pictures. Replaces an earlier set with the same name"},
+			"compare_to": {"type": "string", "default": "", "description": "Name of an earlier set with the same views and states. Shows both side by side and says where they differ"},
+			"seconds": {"type": "number", "minimum": 1, "maximum": 600, "default": 120, "description": "Time limit"},
+		}},
+	},
+	{
 		"name": "run_tests",
 		"description": "Runs the project's GUT tests headless and reports only what failed, with file and line. Also names the test scripts that did not run, which GUT skips without failing. Uses .gutconfig.json. Run it after changing code that has tests.",
 		"annotations": EXECUTES,
@@ -171,14 +197,15 @@ static func definitions() -> Array[Dictionary]:
 		return (rules or not d.name in RULE_TOOLS) and (gut or d.name != "run_tests"))
 
 
-## Returns {text, is_error}.
+## Returns {text, is_error}, and images when the tool has pictures to show.
 func call_tool(name: String, arguments: Dictionary) -> Dictionary:
 	for definition in definitions():
 		if definition.name == name:
 			var args := arguments.duplicate()
 			var problem := _validate(definition.inputSchema, args)
-			var text: String = "Error: " + problem if problem else call("_" + name, args)
-			return {"text": text, "is_error": text.begins_with("Error:")}
+			var result: Variant = "Error: " + problem if problem else call("_" + name, args)
+			var text: String = result.text if result is Dictionary else result
+			return {"text": text, "is_error": text.begins_with("Error:"), "images": result.images if result is Dictionary else []}
 	return {"text": "Error: Unknown tool \"%s\"." % name, "is_error": true}
 
 
@@ -202,7 +229,15 @@ func _validate(schema: Dictionary, args: Dictionary) -> String:
 			"boolean":
 				valid = value is bool
 			"array":
-				valid = value is Array and value.all(func(item: Variant) -> bool: return item is String)
+				valid = value is Array
+				if valid and rule.items.type == "object":
+					for index: int in value.size():
+						var problem := _validate(rule.items, value[index]) if value[index] is Dictionary else "Expected an object."
+						if problem:
+							return "%s, item %d: %s" % [key, index + 1, problem]
+				elif valid:
+					valid = value.all(func(item: Variant) -> bool:
+						return item is String if rule.items.type == "string" else item is float or item is int)
 			"number", "integer":
 				valid = (value is float or value is int) and value >= rule.get("minimum", -INF) and value <= rule.get("maximum", INF)
 				if valid and rule.type == "integer":
@@ -381,6 +416,23 @@ func _run_project(args: Dictionary) -> String:
 	]
 
 
+func _take_pictures(args: Dictionary) -> Dictionary:
+	if args.scene:
+		var scene := Project.to_res(args.scene)
+		if scene.is_empty() or not FileAccess.file_exists(scene):
+			return {"text": "Error: Scene not found: " + args.scene, "images": []}
+		args.scene = scene
+	else:
+		args.scene = Project.load_info().main_scene
+		if args.scene.is_empty():
+			return {"text": "Error: The project has no main scene. Pass a scene path.", "images": []}
+	var states: Array[Dictionary] = []
+	for state: Dictionary in args.states if args.states else [{"name": "", "code": ""}]:
+		var wrapped := wrap_snippet(state.code, "var scene: Node\n")
+		states.append({"name": state.name, "source": wrapped.source if state.code else "", "offset": wrapped.offset})
+	return Pictures.run(args, states)
+
+
 func _run_tests(args: Dictionary) -> String:
 	return Gut.run(args.paths, args.filter, args.seconds, args.repeat, args.parallel, args.output)
 
@@ -464,12 +516,16 @@ func _record_rule(args: Dictionary) -> String:
 
 
 ## Wraps loose statements in a run() method. The offset is how many lines were added above them.
-static func wrap_snippet(code: String) -> Dictionary:
+## The members are lines to put before the method.
+static func wrap_snippet(code: String, members := "") -> Dictionary:
 	if RegEx.create_from_string("(?m)^(?:static )?func run\\s*\\(").search(code):
 		return {"source": code, "offset": 0}
 	# GDScript rejects mixed indentation, so follow the style the snippet already uses.
 	var indent := "    " if RegEx.create_from_string("(?m)^ +\\S").search(code) else "\t"
-	return {"source": "extends Node\nfunc run():\n%s\n%spass\n" % [code.replace("\r", "").indent(indent), indent], "offset": 2}
+	return {
+		"source": "extends Node\n%sfunc run():\n%s\n%spass\n" % [members, code.replace("\r", "").indent(indent), indent],
+		"offset": 2 + members.count("\n"),
+	}
 
 
 func _write(path: String, text: String) -> void:

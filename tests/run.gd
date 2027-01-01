@@ -907,7 +907,7 @@ func test_z3_protocol() -> bool:
 	eq(_client.reply_id(), 103)
 	# Multibyte characters arrive whole.
 	has(_client.tool("é✓"), "Unknown tool \"é✓\"")
-	eq(_client.request("tools/list").result.tools.size(), 13)
+	eq(_client.request("tools/list").result.tools.size(), 14)
 	eq(int(_client.request("nope").error.code), -32601)
 	has(_client.tool("nope"), "Unknown tool")
 	has(_client.tool("scene_tree"), "Missing argument \"path\"")
@@ -1104,11 +1104,11 @@ func test_z8c_rules_can_be_turned_off() -> bool:
 	has_not(_read("CLAUDE.md"), "## Project rules")
 	check(not FileAccess.file_exists(_game.path_join(".claude/skills/godot-infer-conventions/SKILL.md")), "rules skill removed")
 	check(FileAccess.file_exists(_game.path_join(".ai/rules/scene-scripts.md")), "recorded rules are kept")
-	eq(_client.request("tools/list").result.tools.size(), 11)
+	eq(_client.request("tools/list").result.tools.size(), 12)
 	has(_client.tool("record_rule", {"glob": "a", "title": "t", "note": "n"}), "Unknown tool")
 	_install(["--rules"])
 	has(_read("CLAUDE.md"), "Scene scripts (`.ai/rules/scene-scripts.md`)")
-	eq(_client.request("tools/list").result.tools.size(), 13)
+	eq(_client.request("tools/list").result.tools.size(), 14)
 	return true
 
 
@@ -1568,6 +1568,93 @@ shape = SubResource("3")
 	return true
 
 
+func test_z8e_take_pictures() -> bool:
+	_write("show/marker.gd", "extends Node3D\nfunc _ready() -> void:\n\tInput.mouse_mode = Input.MOUSE_MODE_CAPTURED\n\tFileAccess.open(\"user://save.txt\", FileAccess.WRITE).store_string(\"x\")\n")
+	var scene := """[gd_scene format=3]
+[ext_resource type="Script" path="res://show/marker.gd" id="1"]
+[sub_resource type="StandardMaterial3D" id="m"]
+shading_mode = 0
+albedo_color = Color(1, 0, 0, 1)
+[sub_resource type="BoxMesh" id="b"]
+material = SubResource("m")
+[node name="Show" type="Node3D"]
+script = ExtResource("1")
+[node name="Box" type="MeshInstance3D" parent="."]
+mesh = SubResource("b")
+[node name="Logic" type="Node" parent="."]
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 3)
+"""
+	_write("show/show.tscn", scene)
+	for wrong: Array in [
+		[{"scene": "nope.tscn"}, "Scene not found"], [{"compare_to": "before"}, "There are no pictures called \"before\". Available: none"],
+		[{"save_as": "../x"}, "save_as is used as a folder name"], [{"save_as": "a", "compare_to": "a"}, "must be different"],
+		[{"views": [{"position": [1, 2, 3]}]}, "View \"view 1\": in 3D, position also needs look_at"], [{"views": [{"position": [1]}]}, "position needs 3 numbers"],
+		[{"views": [{"position": ["a"]}]}, "views, item 1: Invalid value for \"position\""], [{"views": ["far"]}, "views, item 1: Expected an object."],
+		[{"views": [{"nme": "x"}]}, "views, item 1: Unknown argument \"nme\""], [{"states": [{"name": "a"}, {"name": "A"}]}, "Two states are called \"A\""],
+	]:
+		has(_client.tool("take_pictures", wrong[0]), wrong[1])
+	var small := {"scene": "show/show.tscn", "width": 320, "height": 180, "wait": 0.1}
+	var views := [{"name": "game"}, {"name": "top", "position": [0, 4, 0], "look_at": [0, 0, 0]}, {"name": "fitted", "node": "Box"}, {"name": "away", "position": [0, 0, 4], "look_at": [0, 0, 9]}]
+	var states := [{"name": "red"}, {"name": "blue", "code": "var box: MeshInstance3D = scene.get_node(\"Box\")\nawait get_tree().process_frame\nbox.mesh.material.albedo_color = Color.BLUE"}]
+	var reply: Dictionary = _client.request("tools/call", {"name": "take_pictures", "arguments": small.merged({"views": views, "states": states, "save_as": "before"})}).result
+	var output: String = reply.content[0].text
+	print("    ", output.replace("\n", "\n    "))
+	# Nothing is drawn without a screen, so there only the message is checked.
+	if reply.isError and "need a screen" in output:
+		print("    No screen: the pictures were not checked")
+		_remove(_game.path_join("show"))
+		return true
+	check(not reply.isError, "pictures taken")
+	has(output, "8 picture(s) of res://show/show.tscn, saved as \"before\"")
+	has_not(output, "issue(s)")
+	eq(output.count("EMPTY"), 2)
+	eq(reply.content.size(), 17)
+	eq(reply.content[1].text, "red, game")
+	var shown := Image.new()
+	eq(shown.load_jpg_from_buffer(Marshalls.base64_to_raw(reply.content[2].data)), OK)
+	eq(shown.get_size(), Vector2i(320, 180))
+	var folder := _game.path_join(".godot/godot_boost/pictures/before")
+	for state: Array in [["red", Color.RED], ["blue", Color.BLUE]]:
+		for view: String in ["game", "top", "fitted"]:
+			eq(Image.load_from_file(folder.path_join("%s_%s.png" % [state[0], view])).get_pixel(160, 90), state[1], "%s %s" % [state[0], view])
+	check(not FileAccess.file_exists(OS.get_data_dir().path_join("Godot/app_userdata/%s/save.txt" % _game.get_file())), "the save of the player is not touched")
+	# The same scene gives the same pictures, and a change is found where it is.
+	has(_client.tool("take_pictures", small.merged({"save_as": "red_game"})), "- game: ")
+	has(_client.tool("take_pictures", small.merged({"save_as": "again", "compare_to": "red_game"})), "No visible change.")
+	_write("show/show.tscn", scene.replace("mesh = SubResource(\"b\")", "mesh = SubResource(\"b\")\ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0)"))
+	reply = _client.request("tools/call", {"name": "take_pictures", "arguments": small.merged({"save_as": "after", "compare_to": "red_game"})}).result
+	has(reply.content[0].text, "Changed in ")
+	has(reply.content[0].text, "\"red_game\" is on the left and \"after\" on the right")
+	shown.load_jpg_from_buffer(Marshalls.base64_to_raw(reply.content[2].data))
+	eq(shown.get_size(), Vector2i(648, 180))
+	print("    ", reply.content[0].text.replace("\n", "\n    "))
+	# Mistakes in the views and in the code are explained.
+	has(_client.tool("take_pictures", small.merged({"views": [{"node": "Nope"}]})), "Error: View \"view 1\": there is no node Nope.")
+	has(_client.tool("take_pictures", small.merged({"views": [{"node": "Logic"}]})), "Logic has no place in the world")
+	output = _client.tool("take_pictures", small.merged({"states": [{"name": "bad", "code": "var a := 1\nnope()"}]}))
+	has(output, "Error: The code of the state \"bad\" does not compile.")
+	has(output, "code of the state bad:2")
+	# 2D: the center of the picture, a node and the zoom.
+	_write("show/flat.tscn", """[gd_scene format=3]
+[node name="Flat" type="Node2D"]
+[node name="Spot" type="Polygon2D" parent="."]
+position = Vector2(1000, 500)
+color = Color(0, 1, 0, 1)
+polygon = PackedVector2Array(-20, -20, 20, -20, 20, 20, -20, 20)
+""")
+	output = _client.tool("take_pictures", small.merged({"scene": "show/flat.tscn", "save_as": "flat", "views": [
+		{"name": "place", "position": [1000, 500]}, {"name": "node", "node": "Spot", "zoom": 4}, {"name": "beside", "node": "Spot", "position": [60, 0]}]}, true))
+	has_not(output, "issue(s)")
+	folder = folder.get_base_dir().path_join("flat")
+	var center := func(view: String, x: int) -> bool: return Image.load_from_file(folder.path_join(view + ".png")).get_pixel(x, 90).g > 0.9
+	check(center.call("place", 160) and not center.call("place", 200), "the place is in the center")
+	check(center.call("node", 160) and center.call("node", 220), "the zoom makes it larger")
+	check(center.call("beside", 100) and not center.call("beside", 160), "the distance from the node counts")
+	_remove(_game.path_join("show"))
+	return true
+
+
 func test_z6d_project_health() -> bool:
 	_client.tool("import_project")
 	var output := _client.tool("project_health")
@@ -1682,7 +1769,7 @@ func _init() -> void:
 	print("= Run Summary")
 	quit(1)
 """)
-	eq(_client.request("tools/list").result.tools.size(), 14)
+	eq(_client.request("tools/list").result.tools.size(), 15)
 	has(_client.tool("run_tests"), "Error: No test scripts found.")
 	_write("checks/test_a.gd", "extends Node\n")
 	_write("checks/helper.gd", "extends Node\n")

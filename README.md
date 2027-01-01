@@ -79,6 +79,7 @@ Your own content stays, including the project rules in `.ai/rules`.
 | `export_project` | Exports the game with one of its presets, lists what went in and what was left out, and starts the result. Checks without export templates by default |
 | `project_health` | Finds files that nothing uses, the largest textures and models, and the scenes that load the most with them. Only reads |
 | `run_project` | Runs the game or a scene for a few seconds and summarizes its errors |
+| `take_pictures` | Takes pictures of a scene, from the game's camera or from chosen views, in several states, and compares them with earlier ones |
 | `run_tests` | Runs the project's [GUT](https://github.com/bitwes/Gut) tests and reports what failed. Can divide them among several processes, repeat them to find unstable tests, and show what they print. Offered only if the project has GUT |
 | `read_logs` | Reads the game's logs, including runs started from the editor |
 | `run_gdscript` | Runs a piece of GDScript inside the project |
@@ -88,6 +89,8 @@ Your own content stays, including the project rules in `.ai/rules`.
 `check_scripts` understands autoloads, unlike `godot --check-only`, which reports them as unknown identifiers.
 
 `check_scenes` also finds mistakes that Godot ignores in silence, such as a connection to a method that was renamed. It creates the scenes without running `_ready()`, so it does not replace `run_project`.
+
+`take_pictures` opens a window for a moment, because Godot draws nothing without one. The game runs in it with an empty `user://` folder, so your saves and settings are not used or changed. The pictures stay in `.godot/godot_boost/pictures`.
 
 `project_health` follows paths, UIDs, class names and `preload()` through the whole project, without running it. Code can also open files by names that it builds, so check a file before deleting it.
 

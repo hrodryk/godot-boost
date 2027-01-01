@@ -31,6 +31,7 @@ The `godot-boost` MCP server runs the project's own Godot. Prefer its tools over
 - `import_project`: run it after adding or replacing images, sounds, models or other files, before using them.
 - `export_project`: check a build before anyone receives it. It finds files that the exported game misses and the editor does not.
 - `project_health`: use it when the game is large, loads slowly or needs a cleanup. Confirm with the user before deleting what it lists as unused.
+- `take_pictures`: look at a scene, from the views and in the states that matter. Take them before and after a visible change, and compare. Use it instead of writing a script for pictures.
 - `run_project`: confirm that the change works at run time. Compiling is not enough.
 - `read_logs`: read it first when the user reports a crash or error.
 - `run_gdscript`: try a small piece of code in the project.
@@ -64,6 +65,7 @@ The `godot-runtime` MCP server (godot-mcp-runtime) controls the running game. Wh
 - Use `godot-runtime` for anything visual or interactive: screenshots, simulated input, UI, animations and profiling. Check visible changes with it, because a headless run cannot show them.
 - Use `godot-boost` for documentation, project rules, reading scenes with `scene_tree`, and checks of scripts and scenes. Use its `run_project` only as a quick headless check for errors.
 - To only see whether a scene renders or an animation moves, `render_movie` of `godot-runtime` returns some frames without starting a session.
+- For fixed views of a scene, the same scene in several states, or a comparison before and after a change, use `take_pictures` of `godot-boost`. It needs no session. What depends on playing still needs one.
 - `godot-boost` does not edit scenes. For changes that are too large to make by hand, use the scene tools of `godot-runtime`, while no session is running.
 - End each `godot-runtime` session with its `stop_project` before you use the `godot-boost` tools that start Godot. During a session, the project has a temporary autoload that would start in those runs too.
 

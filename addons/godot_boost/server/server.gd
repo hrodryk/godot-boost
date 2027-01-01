@@ -70,7 +70,11 @@ func _handle(line: String) -> void:
 			var result := _tools.call_tool(str(params.get("name", "")), arguments if arguments is Dictionary else {})
 			# JSON.stringify() does not produce valid JSON for most control characters.
 			var text := _control_regex.sub(result.text, "", true)
-			_send({"id": id, "result": {"content": [{"type": "text", "text": text}], "isError": result.is_error}})
+			var content: Array[Dictionary] = [{"type": "text", "text": text}]
+			for image: Dictionary in result.get("images", []):
+				content.append({"type": "text", "text": image.title})
+				content.append({"type": "image", "data": image.data, "mimeType": "image/jpeg"})
+			_send({"id": id, "result": {"content": content, "isError": result.is_error}})
 		_:
 			_send({"id": id, "error": {"code": -32601, "message": "Method not found: " + message.method}})
 

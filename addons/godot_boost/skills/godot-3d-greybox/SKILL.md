@@ -241,4 +241,4 @@ Then:
 1. Run `scene_tree` with `layout` on the areas you changed, and compare it with the plan.
 2. Run `run_project` with the level's scene, and look for errors.
 3. If the project has tests, turn the rules that must stay true into a test, such as what can be reached and the smallest passage.
-4. Ask the user to play it, or look at it with a server that controls the running game if there is one. Numbers do not show whether a place is readable, well lit or fun.
+4. Look at the areas you changed with `take_pictures`, from where the player sees them. Then ask the user to play it, or play it with a server that controls the running game if there is one. Numbers do not show whether a place is readable, well lit or fun.

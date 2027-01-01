@@ -666,6 +666,24 @@ func test_gut_groups() -> bool:
 	all.sort()
 	eq(all, scripts)
 	eq(Gut.split(scripts.slice(0, 3), 4).size(), 3)
+	# A script that took long before gets a process of its own, and starts first.
+	groups = Gut.split(scripts.slice(0, 9), 1 + 1, {"res://t/test_04.gd": 90.0, "res://t/test_01.gd": 2.0})
+	eq(groups[0], PackedStringArray(["res://t/test_04.gd"]))
+	return true
+
+
+func test_gut_times_and_passes() -> bool:
+	var result := {"output": "", "timed_out": false, "ended": 9000, "marks": [["res://t/test_a.gd", 1000], ["res://t/test_a.gd.Inner", 3000], ["res://t/test_b.gd", 4000], ["= Run Summary", 8000]]}
+	eq(Gut.measure([result]), {"res://t/test_a.gd": 3.0, "res://t/test_b.gd": 4.0} as Dictionary[String, float])
+	# The one that was running when the time ended has no known time.
+	eq(Gut.measure([result.merged({"timed_out": true, "marks": result.marks.slice(0, 3)}, true)]), {"res://t/test_a.gd": 3.0} as Dictionary[String, float])
+	has(Gut._slowest({"res://a.gd": 1.0, "res://b.gd": 50.0, "res://c.gd": 2.0, "res://d.gd": 9.0} as Dictionary[String, float]), "Slowest: res://b.gd 50s, res://d.gd 9s, res://c.gd 2s, of 62s for all")
+	eq(Gut._slowest({"res://a.gd": 1.0} as Dictionary[String, float]), "")
+	var scripts := PackedStringArray(["res://t/test_a.gd", "res://t/test_b.gd", "res://t/test_c.gd"])
+	var run := {"output": "res://t/test_a.gd\n* test_one\nres://t/test_b.gd.Inner\n* test_two\n    [Failed]:  x\n= Run Summary\n", "exit_code": 1, "timed_out": false}
+	eq(Gut._passes([run], scripts), {"res://t/test_a.gd": true, "res://t/test_b.gd": false, "res://t/test_c.gd": false})
+	eq(Gut._passes([run.merged({"timed_out": true}, true)], scripts).values(), [false, false, false])
+	eq(Gut._passes([], scripts).values(), [false, false, false])
 	return true
 
 
@@ -2279,6 +2297,65 @@ func _init() -> void:
 	has_not(_client.tool("run_gdscript", {"code": "print(OS.get_user_data_dir())"}), "godot_boost/user_data")
 	has(_client.tool("run_tests", {"paths": ["missing.gd"]}), "Error: Not a GDScript file")
 	has(_client.tool("run_tests", {"paths": ["../x"]}), "outside the project")
+	# What did not change since it passed is left out. The stand-in fails only the scripts that say so.
+	_write("addons/gut/gut_cmdln.gd", """extends SceneTree
+func _init() -> void:
+	var path := ""
+	for argument in OS.get_cmdline_args():
+		if argument.begins_with("-gconfig="):
+			path = argument.trim_prefix("-gconfig=")
+	var failed := false
+	for script: String in JSON.parse_string(FileAccess.get_file_as_string(path)).tests:
+		print("\\n", script, "\\n* test_one")
+		if "FAIL" in FileAccess.get_file_as_string(script):
+			failed = true
+			print("    [Failed]:  no")
+	print("= Run Summary")
+	quit(int(failed))
+""")
+	_remove(_game.path_join("checks"))
+	_write(".gutconfig.json", "{\"dirs\": [\"res://checks\"]}")
+	_write("doors/door.gd", "class_name TestedDoor\nextends Node\n")
+	_write("doors/door.tscn", "[gd_scene format=3]\n[ext_resource type=\"Script\" path=\"res://doors/door.gd\" id=\"1\"]\n[node name=\"Door\" type=\"Node\"]\nscript = ExtResource(\"1\")\n")
+	_write("doors/keys/iron.json", "{}")
+	_write("doors/house.tscn", "[gd_scene format=3]\n[ext_resource type=\"PackedScene\" path=\"res://doors/door.tscn\" id=\"1\"]\n[node name=\"House\" type=\"Node\"]\n[node name=\"Door\" parent=\".\" instance=ExtResource(\"1\")]\n")
+	_write("checks/test_door.gd", "extends Node\nvar door: TestedDoor\n")
+	_write("checks/test_house.gd", "extends Node\nvar house := load(\"res://doors/house.tscn\")\n")
+	_write("checks/test_keys.gd", "extends Node\nvar keys := \"res://doors/keys/%s.json\"\n")
+	_write("checks/test_math.gd", "extends Node\n")
+	var ran := func(mode: String) -> String:
+		var text := _client.tool("run_tests", {"changed": mode})
+		return text if not "script(s)." in text else text.get_slice("script(s).", 0).get_slice(", in ", 1).strip_edges() + text.get_slice("script(s).", 1)
+	has(ran.call("all"), "4 of 4")
+	has(ran.call("all"), "OK: nothing to run. Of 4 test script(s), 4 passed with the files as they are now.")
+	_write("doors/door.gd", "class_name TestedDoor\nextends Node\nvar x := 1\n")
+	output = ran.call("near")
+	has(output, "1 of 1")
+	has(output, "2 can be affected by what changed since they passed (doors/door.gd), 2 passed with the files as they are now")
+	has(output, "The other 1 are NOT known to pass")
+	has(ran.call("near"), "Nothing ran: no file changed since the last run.")
+	output = ran.call("all")
+	has(output, "1 of 1")
+	has_not(output, "NOT known")
+	# A new file in a folder that a script names, a script that changed, and a document.
+	_write("doors/keys/gold.json", "{}")
+	_write("doors/NOTES.md", "x")
+	has(ran.call("all"), "1 can be affected by what changed since they passed (doors/keys/gold.json)")
+	_write("checks/test_math.gd", "extends Node\n# FAIL\n")
+	has(ran.call("all"), "(checks/test_math.gd)")
+	# The one that failed runs again, although nothing changed.
+	has(ran.call("near"), "1 failed in their last run")
+	_write("checks/test_math.gd", "extends Node\n")
+	has(ran.call("all"), "1 of 1")
+	# A run with a filter does not count as a complete one.
+	_write("doors/door.gd", "class_name TestedDoor\nextends Node\n")
+	_client.tool("run_tests", {"filter": "one"})
+	has(ran.call("all"), "2 of 2")
+	# The settings and a removed file count for all.
+	DirAccess.remove_absolute(_game.path_join("doors/keys/gold.json"))
+	has(ran.call("all"), "4 of 4")
+	_remove(_game.path_join("doors"))
+	_remove(_game.path_join("checks"))
 	_write(".gutconfig.json", "{ nope")
 	has(_client.tool("run_tests"), "Error: .gutconfig.json is not valid JSON")
 	_remove(_game.path_join("addons/gut"))

@@ -21,6 +21,7 @@
 - New skill, `godot-infer-conventions`, which proposes rules from the existing code.
 - The guidelines tell agents to load the skills that fit a task before starting it.
 - New tool, `run_tests`, for projects with the GUT addon. It reports only the failures, with file and line, and names the test scripts that did not run, which GUT skips without failing. With `repeat`, it runs them several times and counts how often each one fails. With `parallel`, it divides them among several processes, each with its own `user://` folder. With `output`, it also shows what the tests print.
+- `run_tests` can leave out what a change does not affect: with `changed` set to `all`, the scripts that passed before with the same files, and with `near`, all but the closest ones to the change. It also says which scripts take the longest, and uses their times to divide them among processes.
 - New tool, `check_scenes`, which loads scenes and reports what is broken in them, including mistakes that Godot ignores in silence: repeated IDs, properties that do not exist, exported nodes whose path leads nowhere, and signal connections to a missing node or method.
 - New tool, `import_project`, which imports new and changed files without the editor, and lists what was imported and what failed.
 - New tool, `export_project`, which exports the game with one of its presets, lists which files went in and which were left out, and starts the result. By default it only checks, without export templates and without replacing a build.

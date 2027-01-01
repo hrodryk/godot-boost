@@ -67,7 +67,19 @@ assert_called(weapon, "get_damage")
 
 ## Run
 
-Use the `run_tests` tool of the `godot-boost` server. It reports only the failures, and names the scripts that did not run. Pass `paths` or `filter` while you work on one thing, and run everything at the end.
+Use the `run_tests` tool of the `godot-boost` server. It reports only the failures, and names the scripts that did not run. Pass `paths` or `filter` while you work on one thing.
+
+After a complete run that passed, `changed` saves time:
+
+| While you | Use |
+|---|---|
+| Try something, and want a quick answer | `changed: "near"`. It runs the scripts closest to the files that changed since the last run, and those that failed |
+| Finish a change | `changed: "all"`. It runs every script that the changes can reach |
+| Finish a large piece of work, or change files that code opens by a name it builds | Everything, without `changed` |
+
+- `near` is a guess. Never report that the tests pass after it alone: the result says how many scripts are not known to pass.
+- A test that loads the main scene depends on almost the whole game, so most changes reach it. A test that creates only what it checks is faster, runs less often, and points at the cause.
+- The result names the slowest scripts when the run is long. One script runs in a single process, so the slowest one is the shortest time for the whole run. Divide it when it is much longer than the others.
 
 - `parallel` divides the scripts among several processes. Use it when the whole suite takes long, for example with 4. Each process starts with an empty `user://`, but they share `res://`, so leave it out if tests write files there.
 - A test that fails only with `parallel` may depend on real time, on files in `user://` or on another script that ran before it. Run it alone before you change the code.
@@ -90,4 +102,4 @@ Run it with `run_tests` and `repeat`, for example 20 times. The result says in h
 
 ## Fixing a bug
 
-Write the failing test, confirm that it fails for the right reason, fix the code, then run the whole suite.
+Write the failing test, confirm that it fails for the right reason, fix the code, then run every test that the fix can reach, with `changed: "all"`.

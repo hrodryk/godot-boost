@@ -79,7 +79,7 @@ Your own content stays, including the project rules in `.ai/rules`.
 | `project_health` | Finds files that nothing uses, the largest textures and models, and the scenes that load the most with them. Only reads |
 | `run_project` | Runs the game or a scene for a few seconds and summarizes its errors |
 | `take_pictures` | Takes pictures of a scene, from the game's camera or from chosen views, in several states or frame by frame, and compares them with earlier ones |
-| `run_tests` | Runs the project's [GUT](https://github.com/bitwes/Gut) tests and reports what failed. Can divide them among several processes, repeat them to find unstable tests, and show what they print. Offered only if the project has GUT |
+| `run_tests` | Runs the project's [GUT](https://github.com/bitwes/Gut) tests and reports what failed. Can run only those that a change can affect, divide them among several processes, repeat them to find unstable tests, and show what they print. Offered only if the project has GUT |
 | `read_logs` | Reads the game's logs, including runs started from the editor |
 | `run_gdscript` | Runs a piece of GDScript inside the project |
 | `get_rules` | Returns the project rules for the files an agent is about to edit |
@@ -90,6 +90,8 @@ Your own content stays, including the project rules in `.ai/rules`.
 `check_scenes` also finds mistakes that Godot ignores in silence, such as a connection to a method that was renamed. It creates the scenes without running `_ready()`, so it does not replace `run_project`.
 
 `take_pictures` opens a window for a moment, because Godot draws nothing without one. The game runs in it with an empty `user://` folder, so your saves and settings are not used or changed. The pictures stay in `.godot/godot_boost/pictures`.
+
+`run_tests` remembers with which files each test script passed, in `.godot/godot_boost`. With `changed`, it leaves out the scripts that cannot give another result, or runs only the closest ones to the change. It follows paths, UIDs and class names, so it does not see a file whose whole path is built by code.
 
 `check_level` works with collision shapes, so it does not know what a door, a ladder or a moving platform does. Jumps are estimates.
 

@@ -198,6 +198,7 @@ const DEFINITIONS: Array[Dictionary] = [
 			"seconds": {"type": "number", "minimum": 1, "maximum": 600, "default": 120, "description": "Time limit, for all the runs together"},
 			"repeat": {"type": "integer", "minimum": 1, "maximum": 50, "default": 1, "description": "Runs the tests this many times and counts the failures of each. Use it, with paths or filter, for a test that fails only sometimes"},
 			"parallel": {"type": "integer", "minimum": 1, "maximum": 16, "default": 1, "description": "Divides the test scripts among this many processes, e.g. 4 to run the whole suite sooner. Each one has its own empty user:// folder, but they share res://"},
+			"changed": {"type": "string", "enum": ["", "near", "all"], "default": "", "description": "Leaves out the scripts that passed before and whose files did not change since then. all: every other script. near: only those closest to the changed files, for a quick answer while you work. Run all before the work is done"},
 			"output": {"type": "boolean", "default": false, "description": "Also show what the tests print, even when they pass. Use it to read values that tests measure"},
 		}},
 	},
@@ -510,7 +511,7 @@ func _take_pictures(args: Dictionary) -> Dictionary:
 
 
 func _run_tests(args: Dictionary) -> String:
-	return Gut.run(args.paths, args.filter, args.seconds, args.repeat, args.parallel, args.output)
+	return Gut.run(args.paths, args.filter, args.seconds, args.repeat, args.parallel, args.output, args.changed)
 
 
 func _read_logs(args: Dictionary) -> String:

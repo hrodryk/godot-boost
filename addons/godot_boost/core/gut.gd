@@ -7,6 +7,7 @@ extends RefCounted
 const Project := preload("project.gd")
 const Output := preload("output.gd")
 const Runner := preload("runner.gd")
+const TestChoice := preload("test_choice.gd")
 const COMMAND := "res://addons/gut/gut_cmdln.gd"
 const CONFIG := "res://.gutconfig.json"
 ## Used when neither the call nor the project says where the tests are.
@@ -14,13 +15,15 @@ const USUAL_DIRS: PackedStringArray = ["res://test", "res://tests"]
 const MAX_FAILURES := 20
 ## Groups of scripts for each process. With more than one, a process that ends early takes another group.
 const GROUPS_PER_PROCESS := 4
+## A run that takes longer than this, in seconds, says where the time went.
+const LONG_RUN := 30.0
 
 
 static func is_installed() -> bool:
 	return FileAccess.file_exists(COMMAND)
 
 
-static func run(paths: Array, filter: String, seconds: float, repeat := 1, parallel := 1, show_output := false) -> String:
+static func run(paths: Array, filter: String, seconds: float, repeat := 1, parallel := 1, show_output := false, changed := "") -> String:
 	var config := {}
 	if FileAccess.file_exists(CONFIG):
 		# JSON.parse_string() writes to the error output, and a client that does not read it blocks the server.
@@ -38,6 +41,15 @@ static func run(paths: Array, filter: String, seconds: float, repeat := 1, paral
 	if scripts.is_empty():
 		return "Error: No test scripts found. Pass their files or folders in paths, or set \"dirs\" in .gutconfig.json."
 
+	var snapshot := TestChoice.take_snapshot()
+	var choice := ""
+	if changed:
+		var chosen := TestChoice.choose(scripts, config, snapshot, changed == "near")
+		if chosen.scripts.is_empty():
+			return ("OK: nothing to run. " if chosen.is_complete else "Nothing ran: no file changed since the last run. ") + chosen.note
+		scripts = chosen.scripts
+		choice = "\n\n" + chosen.note
+
 	# GUT skips a script that does not load without failing, so it gets the exact list to compare with later.
 	config.merge({
 		"dirs": [], "selected": "", "unit_test_name": filter, "log_level": 1,
@@ -46,7 +58,8 @@ static func run(paths: Array, filter: String, seconds: float, repeat := 1, paral
 	var note := Runner.ensure_class_cache()
 	parallel = clampi(parallel, 1, OS.get_processor_count())
 	var jobs: Array[Dictionary] = []
-	for group in split(scripts, parallel):
+	var watch := RegEx.create_from_string("^(res://.+?\\.gd)(\\.\\w+)?$|^= Run Summary$")
+	for group in split(scripts, parallel, TestChoice.get_times()):
 		config["tests"] = group
 		var id := str(jobs.size())
 		var config_path := Runner.work_dir().path_join("gutconfig-%s.json" % id)
@@ -57,40 +70,103 @@ static func run(paths: Array, filter: String, seconds: float, repeat := 1, paral
 		file.close()
 		# A fixed frame rate simulates the same frames without waiting for the clock.
 		var command := Runner.project_args() + PackedStringArray(["--fixed-fps", "60", "-s", COMMAND, "-gconfig=" + config_path])
-		var job := {"args": command, "log_name": "tests-%s.log" % id}
+		var job := {"args": command, "log_name": "tests-%s.log" % id, "watch": watch}
 		if parallel > 1:
 			# Tests can write to user://, and would change each other's files there.
 			job["data_name"] = id
 		jobs.append(job)
 	# The repeated runs go one after the other, so that each one is a complete run.
 	var results: Array[Dictionary] = []
+	var times: Dictionary[String, float] = {}
 	var deadline := Time.get_ticks_msec() + int(seconds * 1000)
 	for index in repeat:
 		var left := (deadline - Time.get_ticks_msec()) / 1000.0
 		if left <= 0.0:
 			break
-		results.append(merge(Runner.run_all(jobs, left, parallel)))
+		var raw := Runner.run_all(jobs, left, parallel)
+		times.merge(measure(raw), true)
+		results.append(merge(raw))
 		var log: Dictionary = results[-1].log
 		if results[-1].timed_out or log.tests.is_empty() or not _missing(scripts, log).is_empty():
 			break  # The next run would say the same.
+	if filter.is_empty():
+		TestChoice.record(_passes(results, scripts), snapshot, times)
 	var text := report(results[0], scripts, filter, seconds) if repeat == 1 else report_repeated(results, scripts, filter, seconds, repeat)
-	return note + text + (_printed(results) if show_output else "")
+	return note + text + choice + _slowest(times) + (_printed(results) if show_output else "")
 
 
-## Divides the scripts into groups that take similar time. The size of a file is a rough guess of how
-## long it takes, and the largest ones start first.
-static func split(scripts: PackedStringArray, parallel: int) -> Array[PackedStringArray]:
+## Whether each script passed in every run. With a run that ended badly, it is not known who passed.
+static func _passes(results: Array[Dictionary], scripts: PackedStringArray) -> Dictionary:
+	var passes := {}
+	for script in scripts:
+		passes[script] = not results.is_empty()
+	for result in results:
+		var log := _log_of(result)
+		var failed := {}
+		for test: Dictionary in log.tests:
+			if test.status in ["failed", "unfinished"]:
+				# An inner class has its name after the file.
+				failed[test.script.left(test.script.find(".gd") + 3)] = true
+		var is_broken: bool = not log.finished or result.timed_out or (result.exit_code != 0 and failed.is_empty())
+		for script in scripts:
+			if is_broken or failed.has(script) or not script in log.scripts:
+				passes[script] = false
+	return passes
+
+
+## How many seconds each script took, from the moments in which the log named it. Without the ones that did not end.
+static func measure(results: Array[Dictionary]) -> Dictionary[String, float]:
+	var times: Dictionary[String, float] = {}
+	for result in results:
+		var marks: Array = result.get("marks", [])
+		for index in marks.size():
+			if not marks[index][0].begins_with("res://") or (index == marks.size() - 1 and result.timed_out):
+				continue
+			var script: String = marks[index][0].left(marks[index][0].find(".gd") + 3)
+			var end: int = marks[index + 1][1] if index + 1 < marks.size() else result.ended
+			times[script] = times.get(script, 0.0) + (end - marks[index][1]) / 1000.0
+	return times
+
+
+static func _slowest(times: Dictionary[String, float]) -> String:
+	var total := 0.0
+	for script in times:
+		total += times[script]
+	if total < LONG_RUN or times.size() < 4:
+		return ""
+	var sorted := times.keys()
+	sorted.sort_custom(func(a: String, b: String) -> bool: return times[a] > times[b])
+	return "\n\nSlowest: " + ", ".join(sorted.slice(0, 3).map(func(script: String) -> String:
+		return "%s %ds" % [script, roundi(times[script])])) + ", of %ds for all of them, one after the other." % roundi(total)
+
+
+## Divides the scripts into groups that take similar time, by the seconds that they took before. Without those,
+## the size of a file is a rough guess. The longest ones start first.
+static func split(scripts: PackedStringArray, parallel: int, times := {}) -> Array[PackedStringArray]:
 	if parallel == 1:
 		return [scripts]
-	var sizes: Dictionary[String, int] = {}
+	var sizes: Dictionary[String, float] = {}
+	var known_time := 0.0
+	var known_size := 0.0
 	for script in scripts:
 		sizes[script] = FileAccess.get_file_as_bytes(script).size()
+		if times.has(script):
+			known_time += times[script]
+			known_size += sizes[script]
+	if known_time > 0.0:
+		for script in scripts:
+			sizes[script] = times.get(script, sizes[script] * known_time / maxf(known_size, 1.0))
 	var sorted := Array(scripts)
 	sorted.sort_custom(func(a: String, b: String) -> bool: return a < b if sizes[a] == sizes[b] else sizes[a] > sizes[b])
 	var groups: Array[PackedStringArray] = []
 	groups.resize(mini(scripts.size(), parallel * GROUPS_PER_PROCESS))
-	for index in sorted.size():
-		groups[index % groups.size()].append(sorted[index])
+	var totals: Array[float] = []
+	totals.resize(groups.size())
+	totals.fill(0.0)
+	for script: String in sorted:
+		var lightest := totals.find(totals.min())
+		groups[lightest].append(script)
+		totals[lightest] += maxf(sizes[script], 0.01)
 	return groups
 
 

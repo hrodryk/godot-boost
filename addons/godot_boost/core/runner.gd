@@ -25,6 +25,7 @@ static func run(args: PackedStringArray, seconds: float, log_name := "child.log"
 ## Runs several commands, at most `parallel` at a time, and returns their results in the same order.
 ## Each job is {args, log_name}. With "data_name", the child gets an empty user:// folder of its own,
 ## inside "data_root" if there is one.
+## With "watch", a RegEx, the result has in "marks" each line of the log that matches it, as [line, msec], in the order in which they appeared.
 ## With "program", that one starts instead of this Godot. Jobs that had no time to start have an empty output.
 static func run_all(jobs: Array[Dictionary], seconds: float, parallel := 1) -> Array[Dictionary]:
 	var results: Array[Dictionary] = []
@@ -45,6 +46,8 @@ static func run_all(jobs: Array[Dictionary], seconds: float, parallel := 1) -> A
 		for index: int in running.keys():
 			var child := running[index]
 			var is_running := OS.is_process_running(child.pid)
+			if jobs[index].has("watch"):
+				_watch(jobs[index], child)
 			for pipe: FileAccess in [child.stdio, child.stderr]:
 				while pipe.get_buffer(65536).size() == 65536:
 					pass
@@ -56,6 +59,7 @@ static func run_all(jobs: Array[Dictionary], seconds: float, parallel := 1) -> A
 				"output": FileAccess.get_file_as_string(_log_path(jobs[index])),
 				"exit_code": -1 if is_running else OS.get_process_exit_code(child.pid),
 				"timed_out": is_running,
+				"marks": child.get("marks", []), "ended": Time.get_ticks_msec(),
 			}
 			running.erase(index)
 			if jobs[index].has("data_name"):
@@ -65,6 +69,25 @@ static func run_all(jobs: Array[Dictionary], seconds: float, parallel := 1) -> A
 		if not running.is_empty():
 			OS.delay_msec(20)
 	return results
+
+
+## Reads what the child added to its log. Godot writes each line at once when it is not an exported game.
+static func _watch(job: Dictionary, child: Dictionary) -> void:
+	var now := Time.get_ticks_msec()
+	if now - child.get("watched", 0) < 100:
+		return
+	child["watched"] = now
+	var file := FileAccess.open(_log_path(job), FileAccess.READ) if FileAccess.file_exists(_log_path(job)) else null
+	if file == null:
+		return
+	file.seek(child.get("read", 0))
+	var bytes := file.get_buffer(file.get_length() - file.get_position())
+	# Only whole lines. The rest comes the next time.
+	var end := bytes.rfind(10) + 1
+	child["read"] = child.get("read", 0) + end
+	for line in Output.strip_ansi(bytes.slice(0, end).get_string_from_utf8()).split("\n"):
+		if job.watch.search(line.strip_edges()):
+			child.get_or_add("marks", []).append([line.strip_edges(), now])
 
 
 static func _start(job: Dictionary) -> Dictionary:

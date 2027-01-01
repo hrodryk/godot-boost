@@ -316,5 +316,5 @@ Then `player.add_animation_library(&"shared", library)` in `_ready()`, and play 
 
 1. Run `check_scenes` on the scene. It finds paths that stopped leading to the model, such as after the rig was renamed. It does not know bones: search the scenes and scripts for `bone_name` and the filters above, and compare them with the list from step 3.
 2. Run `run_project` with the scene, and the tests if there are any. The rules must give the same results as before the model.
-3. Look at it moving. A server that controls the game can render some frames of a small scene with the model, a camera and a light, or take screenshots while playing. Otherwise, ask the user. Check the front, the feet on the ground, the feet while walking, the item in the hand, and the pose at the moment of the blow. Numbers do not show whether a movement looks right.
+3. Look at it moving, with `take_pictures` and `frames`. To judge the movement itself, or when you made it, follow the `godot-character-animation` skill. Check the front, the feet on the ground, the feet while walking, the item in the hand, and the pose at the moment of the blow. Numbers do not show whether a movement looks right.
 4. After a new export, run `import_project` and repeat step 3. Compare the lengths and the seconds of each phase with the saved ones.

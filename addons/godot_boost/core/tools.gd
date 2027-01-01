@@ -110,22 +110,25 @@ const DEFINITIONS: Array[Dictionary] = [
 	},
 	{
 		"name": "take_pictures",
-		"description": "Takes pictures of a scene and returns them: from the game's camera or from views that you choose, in 2D or 3D, and in different states. Use it to see how a level, a model, a light or a screen looks, and to compare before and after a change: call it with save_as \"before\", make the change, then call it with save_as \"after\" and compare_to \"before\". A window opens for a moment and closes by itself. The game starts with an empty user:// folder, so saves are not touched.",
+		"description": "Takes pictures of a scene and returns them: from the game's camera or from views that you choose, in 2D or 3D, and in different states. Use it to see how a level, a model, a light or a screen looks, and to compare before and after a change: call it with save_as \"before\", make the change, then call it with save_as \"after\" and compare_to \"before\". With frames, each picture is a sequence that shows a movement, such as an animation or an effect. A window opens for a moment and closes by itself. The game starts with an empty user:// folder, so saves are not touched.",
 		"annotations": EXECUTES,
 		"inputSchema": {"type": "object", "properties": {
 			"scene": {"type": "string", "default": "", "description": "Scene to load instead of the main scene"},
 			"views": {"type": "array", "default": [], "description": "Where to look from. Omit to use the game's camera. A view with only a name uses it too", "items": {"type": "object", "properties": {
 				"name": {"type": "string", "default": "", "description": "Used in the file name"},
-				"node": {"type": "string", "default": "", "description": "Look at this node, by its path from the scene root. Without position, the camera is placed so that it fits in the picture"},
+				"node": {"type": "string", "default": "", "description": "Look at this node, by its path from the scene root. Without position, the camera is placed so that it fits in the picture. In a sequence, the camera goes along with it"},
+				"side": {"type": "string", "enum": ["", "front", "back", "left", "right", "top"], "default": "", "description": "3D, with node: see it straight from its own front, back, left, right or top. Its front is +Z, as in imported models, so choose the model and not a body that faces -Z"},
 				"position": {"type": "array", "items": {"type": "number"}, "default": [], "description": "3D: [x, y, z] of the camera. 2D: [x, y] of the center of the picture. With node, it is the distance from the node"},
 				"look_at": {"type": "array", "items": {"type": "number"}, "default": [], "description": "3D: the [x, y, z] that the camera points at"},
-				"zoom": {"type": "number", "default": 1.0, "description": "2D only: 2 shows things twice as large"},
+				"zoom": {"type": "number", "default": 1.0, "description": "2 shows things twice as large, and 0.5 shows more around them. In 3D, only for a node without position"},
 			}}},
 			"states": {"type": "array", "default": [], "description": "Situations to show. Each one loads the scene again and is taken from every view", "items": {"type": "object", "properties": {
 				"name": {"type": "string", "default": "", "description": "Used in the file name"},
 				"code": {"type": "string", "default": "", "description": "GDScript statements that prepare it, after _ready(). The variable scene is the scene root, e.g. scene.get_node(\"Lamp\").visible = false. await works"},
 			}}},
 			"wait": {"type": "number", "minimum": 0, "maximum": 60, "default": 1, "description": "Seconds of the game between the code and the pictures. The game is paused while they are taken"},
+			"frames": {"type": "integer", "minimum": 1, "maximum": 24, "default": 1, "description": "More than 1 takes a sequence: this many frames in each picture. The first is taken after wait, so use wait 0 to see an action that the code of the state starts"},
+			"every": {"type": "number", "minimum": 0.016, "maximum": 10, "default": 0.1, "description": "Seconds of the game between the frames of a sequence. For a whole animation, its length divided by the number of frames"},
 			"width": {"type": "integer", "minimum": 64, "maximum": 3840, "default": 1280},
 			"height": {"type": "integer", "minimum": 64, "maximum": 2160, "default": 720},
 			"save_as": {"type": "string", "default": "latest", "description": "Name of this set of pictures. Replaces an earlier set with the same name"},

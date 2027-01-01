@@ -722,7 +722,7 @@ func test_docs_search() -> bool:
 ## Every engine class and member named in the guidelines and skills must exist.
 func _check_documented_apis(docs: Docs) -> void:
 	var files := PackedStringArray()
-	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-enemies-and-bosses", "skills/godot-export", "skills/godot-game-balance", "skills/godot-game-pacing", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-playtesting", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
+	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-character-animation", "skills/godot-enemies-and-bosses", "skills/godot-export", "skills/godot-game-balance", "skills/godot-game-pacing", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-playtesting", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
 		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
 			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
 	var ignored := ["GutTest", "PascalCase"]
@@ -1809,6 +1809,96 @@ func _run() -> void:
 	return true
 
 
+func test_z7m_character_animation_skill_examples() -> bool:
+	# The scripts in the skill must work exactly as written there, and find mistakes made on purpose.
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-character-animation/SKILL.md").replace("\r", "")
+	var blocks: Array = RegEx.create_from_string("(?s)```gdscript\\n(.+?)\\n```").search_all(skill).map(
+			func(m: RegExMatch) -> String: return m.get_string(1) + "\n")
+	eq(blocks.size(), 2)
+	DirAccess.make_dir_recursive_absolute(_game.path_join("models"))
+	has(_client.tool("run_gdscript", {"code": MODEL_BUILDER}), "=> \"OK\"")
+	has(_client.tool("import_project"), "- res://models/character.glb")
+	var measures := _client.tool("run_gdscript", {"code": blocks[0]})
+	print("    ", measures.replace("\n", "\n    "))
+	for expected in ["At rest, left sole: (0.1, 0.0, 0.0)", "At rest, item tip: (-0.5, 1.4, 0.8)", "lowest sole: from 0.000 to 0.000 m. No sole on the ground in 0%",
+			"left sole: height 0.00 to 0.14, front -0.30 to 0.30, left 0.10 to 0.10", "right hand: height 1.40 to 1.40, front -0.30 to 0.60"]:
+		has(measures, expected)
+	var find := func(text: String, animation: String) -> String: return text.get_slice("\n%s, " % animation, 1).get_slice("\n\n", 0)
+	for animation in ["idle", "walk", "attack"]:
+		for mistake in ["SINKS", "SLIDES", "LOOP", "JUMPS", "THROUGH", "LETS GO"]:
+			has_not(find.call(measures, animation), mistake)
+	# The body of the lunge moves with the animation.
+	has(find.call(measures, "lunge"), "SLIDES: left sole moves 1.50 m")
+	# The same model with mistakes: too fast, feet below the ground, an item across the chest and hands that separate.
+	var wrong: String = blocks[0]
+	for change: Array in [
+		["Vector3(0, 0, 1.2)}", "Vector3(0, 0, 2.4)}"], ["\"right sole\": [\"RightFoot\", Vector3.ZERO]", "\"right sole\": [\"RightFoot\", Vector3(0, -0.05, 0)]"],
+		["Vector3(0, 0, 0.8)]", "Vector3(0.7, 0, 0)]"], ["together: Array[Array] = []", "together: Array[Array] = [[\"head\", \"right hand\"]]"],
+	]:
+		has(wrong, change[0])
+		wrong = wrong.replace(change[0], change[1])
+	measures = _client.tool("run_gdscript", {"code": wrong})
+	has(find.call(measures, "walk"), "SLIDES: left sole moves 0.60 m")
+	has(find.call(measures, "walk"), "SINKS 0.050 m")
+	has(find.call(measures, "attack"), "THROUGH: item goes 0.15")
+	has(find.call(measures, "attack"), "LETS GO: head and right hand")
+	# A loop that does not close, and a hand that is somewhere else for one frame.
+	wrong = blocks[0].replace("const STEP", """var walk := player.get_animation("walk")
+for track in walk.get_track_count():
+	if str(walk.track_get_path(track)).ends_with("LeftFoot"):
+		walk.track_set_key_value(track, walk.track_get_key_count(track) - 1, Vector3(0.1, -0.9, 0.1))
+var attack := player.get_animation("attack")
+for track in attack.get_track_count():
+	if str(attack.track_get_path(track)).ends_with("RightHand"):
+		var hand := attack.position_track_interpolate(track, 1.0)
+		attack.position_track_insert_key(track, 1.0, hand)
+		attack.position_track_insert_key(track, 1.03, hand + Vector3(0, 0.3, 0))
+const STEP""")
+	measures = _client.tool("run_gdscript", {"code": wrong})
+	has(find.call(measures, "walk"), "LOOP: left sole ends 0.")
+	has(find.call(measures, "attack"), "JUMPS: right hand moves 0.1")
+
+	# In the game: walking at the speed of the animation, too fast, and against a wall.
+	_write("characters/character.tscn", """[gd_scene format=3]
+[ext_resource type="PackedScene" path="res://models/character.glb" id="1"]
+[ext_resource type="Script" path="res://characters/walker.gd" id="2"]
+[node name="Character" type="CharacterBody3D"]
+script = ExtResource("2")
+[node name="Visual" type="Node3D" parent="."]
+[node name="Model" parent="Visual" instance=ExtResource("1")]
+""")
+	for walk: Array in [[1.2, "at 1.20 m/s", "slides 0.0", 0.05], [2.4, "at 2.40 m/s", "slides 0.5", 1.0], [0.0, "IT DOES NOT MOVE", "slides 0.", 1.0]]:
+		_write("characters/walker.gd", """extends CharacterBody3D
+func _physics_process(_delta: float) -> void:
+	velocity.z = %s if Input.is_action_pressed(&"ui_up") else 0.0
+	$Visual/Model/AnimationPlayer.play(&"walk" if Input.is_action_pressed(&"ui_up") else &"idle")
+	move_and_slide()
+""" % walk[0])
+		_write("characters/feet_check.gd", blocks[1])
+		var output: Array = []
+		OS.execute(OS.get_executable_path(), ["--headless", "--fixed-fps", "60", "--path", _game, "-s", "res://characters/feet_check.gd"], output, true)
+		print("    ", str(output[0]).strip_edges().replace("\n", "\n    "))
+		has(output[0], walk[1])
+		has(output[0], "LeftFoot " + walk[2])
+		has(output[0], "Lowest sole at 0.000 m. No sole on the ground in 0%")
+		has_not(output[0], "ERROR")
+	has(_client.tool("check_scripts", {"paths": ["characters"]}), "OK: 2 script")
+
+	# The pictures that the skill asks for.
+	var job: Dictionary = JSON.parse_string(RegEx.create_from_string("(?s)```json\\n(.+?)\\n```").search(skill).get_string(1).replace("attack", "lunge").replace("\"node\": \".\"", "\"node\": \".\", \"zoom\": 0.35"))
+	var pictures := _client.tool("take_pictures", job)
+	if not "need a screen" in pictures:
+		has(pictures, "4 picture(s) of res://models/character.glb")
+		has(pictures, "- lunge, front: ")
+		has(pictures, "so a plain light was added")
+		# The mesh of this model only follows the hips, which the walk does not move.
+		eq(pictures.count("NOTHING MOVES"), 2)
+		has_not(pictures, "EMPTY")
+	for path in ["models", "characters"]:
+		_remove(_game.path_join(path))
+	return true
+
+
 func test_z8e_take_pictures() -> bool:
 	_write("show/marker.gd", "extends Node3D\nfunc _ready() -> void:\n\tInput.mouse_mode = Input.MOUSE_MODE_CAPTURED\n\tFileAccess.open(\"user://save.txt\", FileAccess.WRITE).store_string(\"x\")\n")
 	var scene := """[gd_scene format=3]
@@ -1870,6 +1960,63 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 3)
 	shown.load_jpg_from_buffer(Marshalls.base64_to_raw(reply.content[2].data))
 	eq(shown.get_size(), Vector2i(648, 180))
 	print("    ", reply.content[0].text.replace("\n", "\n    "))
+	# A sequence: the box crosses the picture from the left to the right, one picture every 6 frames of the game.
+	_write("show/mover.gd", "extends Node3D\nvar speed := 0.0\nfunc _physics_process(delta: float) -> void:\n\tposition.x += speed * delta\n")
+	_write("show/moving.tscn", """[gd_scene format=3]
+[ext_resource type="Script" path="res://show/mover.gd" id="1"]
+[sub_resource type="StandardMaterial3D" id="m"]
+shading_mode = 0
+albedo_color = Color(1, 0, 0, 1)
+[sub_resource type="StandardMaterial3D" id="n"]
+shading_mode = 0
+albedo_color = Color(0, 1, 0, 1)
+[sub_resource type="BoxMesh" id="b"]
+material = SubResource("m")
+[sub_resource type="BoxMesh" id="c"]
+material = SubResource("n")
+size = Vector3(0.5, 0.5, 0.5)
+[node name="Show" type="Node3D"]
+[node name="Mover" type="Node3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -2, 0, 0)
+script = ExtResource("1")
+[node name="Box" type="MeshInstance3D" parent="Mover"]
+mesh = SubResource("b")
+[node name="Nose" type="MeshInstance3D" parent="Mover"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.5)
+mesh = SubResource("c")
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 4)
+""")
+	var moving := small.merged({"scene": "show/moving.tscn", "wait": 0, "frames": 5, "every": 0.1, "save_as": "walk", "views": [
+		{"name": "game"}, {"name": "front", "node": "Mover", "side": "front"}, {"name": "back", "node": "Mover", "side": "back"}, {"name": "left", "node": "Mover", "side": "left"}],
+		"states": [{"code": "scene.get_node(\"Mover\").speed = 10.0"}]}, true)
+	reply = _client.request("tools/call", {"name": "take_pictures", "arguments": moving}).result
+	output = reply.content[0].text
+	print("    ", output.replace("\n", "\n    "))
+	has(output, "Each one has 5 frames, 0.100 s apart")
+	has_not(output, "issue(s)")
+	folder = folder.get_base_dir().path_join("walk")
+	var middle := PackedFloat32Array()
+	for index in 5:
+		var frame := Image.load_from_file(folder.path_join("game/%02d.png" % (index + 1)))
+		var used: Array = range(320).filter(func(x: int) -> bool: return frame.get_pixel(x, 90).r > 0.9 or frame.get_pixel(x, 90).g > 0.9)
+		middle.append((used[0] + used[-1]) * 0.5 if used else -1.0)
+	check(range(1, 5).all(func(i: int) -> bool: return absf(middle[i] - middle[i - 1] - 31.0) < 4.0), "one unit between the frames %s" % middle)
+	# It faces +X, and the camera goes along: the nose is seen from the front and the left side, not from behind.
+	for index: int in [1, 5]:
+		eq(Image.load_from_file(folder.path_join("front/%02d.png" % index)).get_pixel(160, 90), Color(0, 1, 0), "front %d" % index)
+		eq(Image.load_from_file(folder.path_join("back/%02d.png" % index)).get_pixel(160, 90), Color.RED, "back %d" % index)
+	var beside := Image.load_from_file(folder.path_join("left/01.png"))
+	var nose: Array = range(320).filter(func(x: int) -> bool: return beside.get_pixel(x, 90).g > 0.9 and beside.get_pixel(x, 90).r < 0.1)
+	check(nose and nose[0] < 160, "from its left, the nose points to the left %s" % [nose])
+	eq(Image.load_from_file(folder.path_join("game.png")).get_size(), Vector2i(1304, 368))
+	has(_client.tool("take_pictures", moving.merged({"save_as": "walk2", "compare_to": "walk"}, true)), "No visible change.")
+	output = _client.tool("take_pictures", moving.merged({"save_as": "walk3", "compare_to": "walk", "states": []}, true))
+	has(output, "Changed in frames: 2, 3, 4, 5.")
+	has(output, "NOTHING MOVES")
+	has(output, "\"walk\" is above and \"walk3\" below it")
+	has(_client.tool("take_pictures", small.merged({"views": [{"side": "left"}]})), "side needs a node, and no position")
+	has(_client.tool("take_pictures", small.merged({"frames": 24, "states": range(11).map(func(i: int) -> Dictionary: return {"name": str(i)})})), "The limit is 240 in all")
 	# Mistakes in the views and in the code are explained.
 	has(_client.tool("take_pictures", small.merged({"views": [{"node": "Nope"}]})), "Error: View \"view 1\": there is no node Nope.")
 	has(_client.tool("take_pictures", small.merged({"views": [{"node": "Logic"}]})), "Logic has no place in the world")

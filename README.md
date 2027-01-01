@@ -79,7 +79,7 @@ Your own content stays, including the project rules in `.ai/rules`.
 | `export_project` | Exports the game with one of its presets, lists what went in and what was left out, and starts the result. Checks without export templates by default |
 | `project_health` | Finds files that nothing uses, the largest textures and models, and the scenes that load the most with them. Only reads |
 | `run_project` | Runs the game or a scene for a few seconds and summarizes its errors |
-| `take_pictures` | Takes pictures of a scene, from the game's camera or from chosen views, in several states, and compares them with earlier ones |
+| `take_pictures` | Takes pictures of a scene, from the game's camera or from chosen views, in several states or frame by frame, and compares them with earlier ones |
 | `run_tests` | Runs the project's [GUT](https://github.com/bitwes/Gut) tests and reports what failed. Can divide them among several processes, repeat them to find unstable tests, and show what they print. Offered only if the project has GUT |
 | `read_logs` | Reads the game's logs, including runs started from the editor |
 | `run_gdscript` | Runs a piece of GDScript inside the project |
@@ -122,6 +122,7 @@ You can edit or delete rule files by hand. Click **Update** in the Godot Boost d
 - `godot-scenes-and-signals`
 - `godot-3d-greybox`, for building and checking 3D levels made of simple blocks
 - `godot-3d-lighting`, for light, shadows, fog and screen effects, with a script that measures what stands out in the picture
+- `godot-character-animation`, for planning a movement, measuring feet, hands, items and loops, and looking at it frame by frame
 - `godot-3d-models`, for bringing models and skeletal animations into the game: export, measures, scene, and actions that keep the timing of the game
 - `godot-audio`, for buses, music, sounds in the world and volume options, with a script that measures the level of every sound
 - `godot-saving`, for saves that survive crashes and new versions, and a world that stays as the player left it, with a script that finds missing and repeated ids

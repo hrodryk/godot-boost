@@ -3,9 +3,17 @@ extends SceneTree
 
 ## Some effects, such as global illumination and fog, need several frames to settle.
 const SETTLE_FRAMES := 20
+## For the next pictures of a sequence, in which little changed.
+const NEXT_SETTLE_FRAMES := 4
 const FPS := 60
+## From where each side is seen, in a node that faces +Z, as imported models do.
+const SIDES: Dictionary[String, Vector3] = {
+	"front": Vector3.BACK, "back": Vector3.FORWARD, "left": Vector3.RIGHT, "right": Vector3.LEFT, "top": Vector3.UP,
+}
 
 var _job: Dictionary
+## Where the camera of each view stands, seen from its node, in the current state.
+var _places: Dictionary[String, Transform3D]
 
 
 func _initialize() -> void:
@@ -52,27 +60,46 @@ func _take_state(state: Dictionary) -> String:
 		root.add_child(node)
 		await node.call("run")
 		node.queue_free()
-	await _wait(roundi(_job.wait * FPS))
+	# At least one frame, so that what the code started, such as an animation, already shows.
+	await _play(maxi(1, roundi(_job.wait * FPS)))
 	# The game can have changed to another scene.
 	scene = current_scene
 	if scene == null:
 		return "The game closed the scene before the pictures."
+	# A game that paused itself, such as in a menu, stays paused between the pictures.
+	var was_paused := paused
 	paused = true
+	_places.clear()
+	var studio := _make_studio() if _is_bare_model(scene) else null
+	if studio:
+		root.add_child(studio)
+		print("GODOT_BOOST_STUDIO")
 	var size := Vector2i(_job.width, _job.height)
 	if root.size != size:
 		root.mode = Window.MODE_WINDOWED
 		root.size = size
-	for view: Dictionary in _job.views:
-		var problem: String = await _take_view(scene, view, state.files[view.name])
-		if problem:
-			return "View \"%s\": %s" % [view.name, problem]
+	for index: int in _job.frames:
+		if index > 0:
+			paused = was_paused
+			await _play(_job.step)
+			was_paused = paused
+			paused = true
+			scene = current_scene
+			if scene == null:
+				return "The game closed the scene after %d of %d frames." % [index, _job.frames]
+		for view: Dictionary in _job.views:
+			var problem: String = await _take_view(scene, view, state.files[view.name][index], SETTLE_FRAMES if index == 0 else NEXT_SETTLE_FRAMES)
+			if problem:
+				return "View \"%s\": %s" % [view.name, problem]
 	scene.free()
+	if studio:
+		studio.free()
 	paused = false
 	await process_frame
 	return ""
 
 
-func _take_view(scene: Node, view: Dictionary, file: String) -> String:
+func _take_view(scene: Node, view: Dictionary, file: String, settle_frames: int) -> String:
 	var game_camera := _find_camera(scene)
 	var camera: Node = null
 	if view.node or view.position:
@@ -83,6 +110,8 @@ func _take_view(scene: Node, view: Dictionary, file: String) -> String:
 				return "there is no node %s." % view.node
 			if not (target is Node3D or target is CanvasItem):
 				return "%s has no place in the world." % view.node
+			if view.side and not target is Node3D:
+				return "side only works with nodes of a 3D scene."
 		if target is Node3D or (target == null and view.position.size() == 3):
 			camera = _make_camera_3d(game_camera as Camera3D)
 		else:
@@ -90,8 +119,14 @@ func _take_view(scene: Node, view: Dictionary, file: String) -> String:
 		(game_camera.get_viewport() if game_camera else scene).add_child(camera)
 		if camera is Camera3D:
 			_place_camera_3d(camera, view, target)
+			if target:
+				# In a sequence, the camera goes along with the node, but does not follow the movement of its parts.
+				if not _places.has(view.name):
+					_places[view.name] = Transform3D(camera.global_basis, camera.global_position - target.global_position)
+				var place := _places[view.name]
+				camera.global_transform = Transform3D(place.basis, place.origin + target.global_position)
 		camera.make_current()
-	for i in SETTLE_FRAMES:
+	for i in settle_frames:
 		await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
 	if camera:
@@ -101,6 +136,30 @@ func _take_view(scene: Node, view: Dictionary, file: String) -> String:
 	image.convert(Image.FORMAT_RGB8)
 	var error := image.save_png(file)
 	return "" if error == OK else "the picture could not be saved: " + error_string(error)
+
+
+## An imported model brings no light, so it would have the color of the background.
+func _is_bare_model(scene: Node) -> bool:
+	if _find_camera(scene) or scene.find_children("*", "GeometryInstance3D", true, false).is_empty():
+		return false
+	return scene.find_children("*", "Light3D", true, false).is_empty() and scene.find_children("*", "WorldEnvironment", true, false).is_empty() \
+			and root.world_3d.fallback_environment == null
+
+
+func _make_studio() -> Node3D:
+	var studio := Node3D.new()
+	var surroundings := WorldEnvironment.new()
+	surroundings.environment = Environment.new()
+	surroundings.environment.background_mode = Environment.BG_COLOR
+	surroundings.environment.background_color = Color(0.3, 0.33, 0.38)
+	surroundings.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	surroundings.environment.ambient_light_color = Color.WHITE
+	surroundings.environment.ambient_light_energy = 0.5
+	studio.add_child(surroundings)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-45, 35, 0)
+	studio.add_child(light)
+	return studio
 
 
 ## The camera in use, which can be inside a SubViewport.
@@ -128,6 +187,7 @@ func _make_camera_3d(game_camera: Camera3D) -> Camera3D:
 func _place_camera_3d(camera: Camera3D, view: Dictionary, target: Node3D) -> void:
 	var look_at := _to_vector3(view.look_at)
 	var position := _to_vector3(view.position)
+	var up := Vector3.UP
 	if target:
 		var box := _get_bounds(target)
 		look_at = box.get_center()
@@ -135,12 +195,34 @@ func _place_camera_3d(camera: Camera3D, view: Dictionary, target: Node3D) -> voi
 			position += look_at
 		else:
 			# From the front, which is +Z in models, a little to the side and above, with everything in view.
-			var length := maxf(box.size.length(), 0.1)
+			var length: float = maxf(box.size.length(), 0.1) / view.zoom
 			var angle := deg_to_rad(camera.fov) * 0.5
 			position = look_at + Vector3(0.5, 0.4, 1.0).normalized() * length * 0.55 / sin(angle)
 			camera.size = length * 1.1
+			if view.side:
+				var turn := target.global_basis.orthonormalized()
+				if view.side == "top":
+					up = turn.z
+				position = look_at + turn * SIDES[view.side] * _get_side_distance(camera, box, turn * SIDES[view.side], up, view.zoom)
 	var direction := position.direction_to(look_at)
-	camera.look_at_from_position(position, look_at, Vector3.FORWARD if absf(direction.y) > 0.999 else Vector3.UP)
+	if absf(direction.dot(up)) > 0.999:
+		up = Vector3.FORWARD
+	camera.look_at_from_position(position, look_at, up)
+
+
+## The distance at which the box fits, with room for what moves. In an orthogonal camera, it also sets the size.
+func _get_side_distance(camera: Camera3D, box: AABB, direction: Vector3, up: Vector3, zoom: float) -> float:
+	var right := up.cross(direction)
+	var half := Vector3(right.abs().dot(box.size), up.abs().dot(box.size), direction.abs().dot(box.size)) * 0.5
+	var picture := camera.get_viewport().get_visible_rect().size
+	var aspect := picture.x / picture.y
+	# The lens and the size of a camera measure the height of the picture, or the width.
+	var reach := maxf(half.y, half.x / aspect)
+	if camera.keep_aspect == Camera3D.KEEP_WIDTH:
+		reach = maxf(half.x, half.y * aspect)
+	reach = maxf(reach, 0.05) * 1.3 / zoom
+	camera.size = reach * 2.0
+	return half.z + reach / tan(deg_to_rad(camera.fov) * 0.5)
 
 
 func _make_camera_2d(view: Dictionary, target: CanvasItem) -> Camera2D:
@@ -179,6 +261,18 @@ func _to_vector3(numbers: Array) -> Vector3:
 func _wait(frames: int) -> void:
 	for i in frames:
 		await process_frame
-		# A game that captures the mouse would take it from the user.
-		if Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_free_mouse()
+
+
+## Like _wait(), but between two pictures. It stops after the game drew, so that the physics and the rest
+## of the game advance by the same number of frames.
+func _play(frames: int) -> void:
+	for i in frames:
+		await RenderingServer.frame_post_draw
+		_free_mouse()
+
+
+## A game that captures the mouse would take it from the user.
+func _free_mouse() -> void:
+	if Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

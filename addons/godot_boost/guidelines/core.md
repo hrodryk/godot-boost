@@ -14,7 +14,7 @@ The `godot-boost` MCP server runs the project's own Godot. Prefer its tools over
 - `import_project`: run it after adding or replacing images, sounds, models or other files, before using them.
 - `export_project`: check a build before anyone receives it. It finds files that the exported game misses and the editor does not.
 - `project_health`: use it when the game is large, loads slowly or needs a cleanup. Confirm with the user before deleting what it lists as unused.
-- `take_pictures`: look at a scene, from the views and in the states that matter. Take them before and after a visible change, and compare. Use it instead of writing a script for pictures.
+- `take_pictures`: look at a scene, from the views and in the states that matter. Take them before and after a visible change, and compare. Use it instead of writing a script for pictures. With `frames`, it shows a movement frame by frame.
 - `run_project`: confirm that the change works at run time. Compiling is not enough.
 - `read_logs`: read it first when the user reports a crash or error.
 - `run_gdscript`: try a small piece of code in the project.

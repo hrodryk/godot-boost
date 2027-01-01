@@ -740,7 +740,7 @@ func test_docs_search() -> bool:
 ## Every engine class and member named in the guidelines and skills must exist.
 func _check_documented_apis(docs: Docs) -> void:
 	var files := PackedStringArray()
-	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-character-animation", "skills/godot-enemies-and-bosses", "skills/godot-export", "skills/godot-game-balance", "skills/godot-game-pacing", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-playtesting", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
+	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-character-animation", "skills/godot-design-documents", "skills/godot-enemies-and-bosses", "skills/godot-export", "skills/godot-game-balance", "skills/godot-game-pacing", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-playtesting", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
 		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
 			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
 	var ignored := ["GutTest", "PascalCase"]
@@ -2010,6 +2010,32 @@ func _physics_process(_delta: float) -> void:
 		eq(pictures.count("NOTHING MOVES"), 2)
 		has_not(pictures, "EMPTY")
 	for path in ["models", "characters"]:
+		_remove(_game.path_join(path))
+	return true
+
+
+func test_z7n_design_documents_skill_examples() -> bool:
+	# The script in the skill must work exactly as written there, and find mistakes made on purpose.
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-design-documents/SKILL.md").replace("\r", "")
+	var code := RegEx.create_from_string("(?s)```gdscript\\n(.+?)\\n```\\n").search(skill).get_string(1)
+	_write("player/player_settings.gd", "class_name JumpSettings\nextends Resource\n@export var jump_height: float = 1.12\nfunc get_air_time() -> float:\n\treturn 1.0\n")
+	_write("player/player_settings.tres", "[gd_resource type=\"Resource\" script_class=\"JumpSettings\" format=3]\n[ext_resource type=\"Script\" path=\"res://player/player_settings.gd\" id=\"1\"]\n[resource]\nscript = ExtResource(\"1\")\n")
+	_write("docs/plan.md", "# Plan\n\n## The first hall\n")
+	var good := "# Design\n\n## 1. Movement\n\nThe hero jumps 1.1 m high, as `JumpSettings` and `get_air_time()` say. See [the hall](plan.md#the-first-hall), [the settings](../player/player_settings.gd), [here](#1-movement) and [the web](https://example.com/x).\n\nFiles: `player/player_settings.tres`, `player_settings.gd`, `player/`, `plan.md`, `CharacterBody3D` and `application/config/name`. Section 1 and `word`.\n\n```\n[no](nothing.md)\n```\n"
+	_write("docs/design.md", good)
+	var output := _client.tool("run_gdscript", {"code": code.replace("var documents: Array[String] = []", "var documents: Array[String] = [\"res://docs/design.md\", \"res://docs/plan.md\"]")})
+	has(output, "2 document(s), 0 problem(s)")
+	_write("docs/design.md", good + "\nIt jumps 1,4 m high. See [a](gone.md), [b](plan.md#second-hall), `player/old.gd`, `OldSettings`, `old_speed` and section 7.\n")
+	output = _client.tool("run_gdscript", {"code": code})
+	print("    ", output.replace("\n", "\n    "))
+	for expected in ["docs/design.md:13: LINK to gone.md, which does not exist", "docs/design.md:13: LINK to plan.md#second-hall, where no heading has that name", "docs/design.md:13: FILE player/old.gd does not exist",
+			"docs/design.md:13: NAME OldSettings is nowhere", "docs/design.md:13: NAME old_speed is nowhere", "docs/design.md:13: SECTION 7 is in no document", "docs/design.md: NUMBER 1.4, but the game has 1.12"]:
+		has(output, expected)
+	eq(output.count("docs/design.md"), 7)
+	has_not(output, "ERROR")
+	_write("docs/design.md", "# Design\n")
+	has(_client.tool("run_gdscript", {"code": code}), "is gone. Update this check")
+	for path in ["docs", "player"]:
 		_remove(_game.path_join(path))
 	return true
 

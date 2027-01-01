@@ -27,6 +27,7 @@ This project has skills with detailed instructions for specific kinds of work. B
 ## Project files
 
 - Never edit `.godot/` or `*.import`. Godot generates them, and `.godot/` stays out of version control.
+- When a change makes a document of the project wrong, such as the design document or the README, correct it in the same task. Ask before you change what it says the game should be.
 - Follow the project's existing folder structure, naming and patterns before applying a general rule.
 - Use `res://` for project files and `user://` for saves and settings. `res://` is read-only in exported games.
 - The editor can overwrite scenes and `project.godot` that are open. After editing them, tell the user to reload.

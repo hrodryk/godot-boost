@@ -18,6 +18,7 @@
 - New skill, `godot-game-balance`, for tuning the numbers of any kind of game: comparing the values, simulating many runs, and measuring before and after a change.
 - New skill, `godot-game-pacing`, for the rhythm of a whole route in any kind of game: planning its stretches, measuring the time and what the player has left in each one, and finding places that trap the player. It has a script that plays the route many times, in different ways.
 - New skill, `godot-playtesting`, for playtests of any kind of game: choosing the question and the people, recording a session with permission, the guide for who watches, and turning the results into decisions. It has a script that reads the recordings of each round.
+- New skill, `godot-design-documents`, for documents that agree with each other and with the game: where each fact belongs, what to update after a change, and how to look for conflicts. It has a script that finds links, files, sections, names and numbers that no longer match.
 - New skill, `godot-infer-conventions`, which proposes rules from the existing code.
 - The guidelines tell agents to load the skills that fit a task before starting it.
 - New tool, `run_tests`, for projects with the GUT addon. It reports only the failures, with file and line, and names the test scripts that did not run, which GUT skips without failing. With `repeat`, it runs them several times and counts how often each one fails. With `parallel`, it divides them among several processes, each with its own `user://` folder. With `output`, it also shows what the tests print.

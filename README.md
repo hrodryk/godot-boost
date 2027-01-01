@@ -137,6 +137,7 @@ You can edit or delete rule files by hand. Click **Update** in the Godot Boost d
 - `godot-export`, for making a build: preset, filters, feature tags and what to check
 - `godot-game-balance`, for tuning the game's numbers and simulating many runs before and after a change
 - `godot-game-pacing`, for checking a whole route: time and resources in each stretch, safe points, and places that trap the player, with a script that plays it many times
+- `godot-design-documents`, for keeping the design document, plans and README in agreement with each other and with the game, with a script that finds links, files, names and numbers that no longer match
 - `godot-playtesting`, for tests with real people: the question, permission to record, a recorder of events, the guide for who watches, and a script that reads the results of each round
 - `godot-performance`
 - `godot-gut-testing`, installed only if the project has the [GUT](https://github.com/bitwes/Gut) addon

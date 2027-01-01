@@ -722,7 +722,7 @@ func test_docs_search() -> bool:
 ## Every engine class and member named in the guidelines and skills must exist.
 func _check_documented_apis(docs: Docs) -> void:
 	var files := PackedStringArray()
-	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-enemies-and-bosses", "skills/godot-export", "skills/godot-game-balance", "skills/godot-game-pacing", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
+	for dir in ["guidelines", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-enemies-and-bosses", "skills/godot-export", "skills/godot-game-balance", "skills/godot-game-pacing", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-playtesting", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
 		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
 			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
 	var ignored := ["GutTest", "PascalCase"]
@@ -1720,6 +1720,92 @@ func _run() -> void:
 		has(output, expected)
 	has_not(output, "ERROR")
 	_remove(_game.path_join("opponents"))
+	return true
+
+
+func test_z7l_playtesting_skill_examples() -> bool:
+	# The recorder and the reader in the skill must work together exactly as written there.
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-playtesting/SKILL.md")
+	var blocks: Array = RegEx.create_from_string("(?s)```gdscript\\n(.+?)\\n```").search_all(skill.replace("\r", "")).map(
+			func(m: RegExMatch) -> String: return m.get_string(1) + "\n")
+	eq(blocks.size(), 2)
+	_write("tests_with_people/recorder.gd", blocks[0])
+	_write("tests_with_people/reader.gd", blocks[1])
+	has(_client.tool("check_scripts", {"paths": ["tests_with_people"]}), "OK: 2 script")
+	# Nothing is written without the feature, which only the version for testers has.
+	_write("tests_with_people/normal.gd", """extends SceneTree
+func _initialize() -> void:
+	var playtest: Node = load("res://tests_with_people/recorder.gd").new()
+	root.add_child(playtest)
+	playtest.record("early")
+	print("starts: ", playtest.start(), ", folder: ", DirAccess.dir_exists_absolute("user://playtests"))
+	quit()
+""")
+	_write("tests_with_people/session.gd", """extends SceneTree
+class Always extends "res://tests_with_people/recorder.gd":
+	func is_available() -> bool:
+		return true
+class Person extends RefCounted:
+	var health := 80.0
+func _initialize() -> void:
+	_run.call_deferred()
+func _run() -> void:
+	await process_frame
+	var hero := Person.new()
+	var playtest := Always.new()
+	root.add_child(playtest)
+	playtest.watch("health", func() -> float: return hero.health)
+	playtest.record("before permission")
+	playtest.start()
+	playtest.place = "Hall, upper"
+	hero.health = 30.0
+	playtest.record("lost", "a \\"deep\\" fall")
+	paused = true
+	await create_timer(0.7).timeout
+	paused = false
+	var key := InputEventKey.new()
+	key.pressed = true
+	Input.parse_input_event(key)
+	await process_frame
+	await process_frame
+	playtest.place = "Bridge"
+	playtest.record("finish")
+	playtest.free()
+	var folder := "user://playtests"
+	var files := DirAccess.get_files_at(folder)
+	print("files: ", files.size())
+	print(FileAccess.get_file_as_string(folder.path_join(files[0])))
+	DirAccess.make_dir_recursive_absolute("res://tests_with_people/round-1/p1")
+	DirAccess.copy_absolute(folder.path_join(files[0]), "res://tests_with_people/round-1/p1/a.csv")
+	quit()
+""")
+	var play := func(script: String, more := PackedStringArray()) -> String:
+		var lines: Array = []
+		OS.execute(OS.get_executable_path(), PackedStringArray(["--headless", "--no-header", "--path", _game, "-s", _game.path_join("tests_with_people/" + script), "--"]) + more, lines, true)
+		return "".join(lines).replace("\r", "")
+	has(play.call("normal.gd"), "starts: false, folder: false")
+	var output: String = play.call("session.gd")
+	print("    ", output.strip_edges().replace("\n", "\n    "))
+	for expected in ["files: 1", "seconds,event,detail,place,health\n0.0,start,", ",lost,\"a \"\"deep\"\" fall\",\"Hall, upper\",30.0\n", ",device,keyboard and mouse,", ",finish,,Bridge,30.0\n", ",stop,,Bridge,30.0\n"]:
+		has(output, expected)
+	for unexpected in ["before permission", "ERROR"]:
+		has_not(output, unexpected)
+	check(output.get_slice(",stop,", 0).get_slice("\n", output.get_slice(",stop,", 0).count("\n")).to_float() < 0.5, "the pause does not count")
+	# Two people who stopped: one closed the game by force, in two sittings and with a line cut in the middle.
+	_write("tests_with_people/round-1/p2/a.csv", "seconds,event,detail,place,health\n0.0,start,,,\n1.0,place,,Hall,90\n11.0,lost,x,Hall,0\n21.0,stop,,Hall,50\n")
+	_write("tests_with_people/round-1/p2/b.csv", "seconds,event,detail,place,health\n0.0,start,,Hall,70\n10.0,lost,x,Hall,0\n40.0,sample,,Bridge,60\n50.0,sample,,Bri")
+	_write("tests_with_people/round-1/p3/a.csv", "seconds,event,detail,place,health\n0.0,place,,Hall,90\n60.0,stop,,Hall,20\n")
+	_write("tests_with_people/round-2/p4/a.csv", "seconds,event,detail,place,health\n")
+	output = play.call("reader.gd", PackedStringArray([_game.path_join("tests_with_people/round-1"), _game.path_join("tests_with_people/round-2")]))
+	print("    ", output.strip_edges().replace("\n", "\n    "))
+	for expected in [
+		"round-1: 3 people\n", "p1: 0.0 min, finished\n", "p2: 1.0 min, stopped in Bridge (b.csv has no normal end)\n", "p3: 1.0 min, stopped in Hall\n",
+		"lowest health, median | events\n", "\nHall | 2 of 3 | 60, 60 to 60 | 10 | lost 2 times, by 1\n", "\nHall, upper | 1 of 3 | ", "\nBridge | 2 of 3 | ",
+		"round-2: 1 people\n", "stopped in an unknown place (a.csv is empty)",
+	]:
+		has(output, expected)
+	has_not(output, "ERROR")
+	_remove(_game.path_join("tests_with_people"))
 	return true
 
 

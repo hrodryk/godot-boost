@@ -28,6 +28,7 @@ The `godot-boost` MCP server runs the project's own Godot. Prefer its tools over
 - `scene_tree`: read a scene's structure before writing code that uses its nodes.
 - `check_scripts`: run it on the scripts you edited, before saying the work is done.
 - `check_scenes`: run it on the scenes you edited, and on the whole project after renaming a file, node, exported variable or method that scenes use.
+- `build_room` and `check_level`: for 3D levels. The first one writes a room made of blocks with its openings. The second one says what can be reached and draws a map. Run it after changing a level, and to understand one that exists.
 - `import_project`: run it after adding or replacing images, sounds, models or other files, before using them.
 - `export_project`: check a build before anyone receives it. It finds files that the exported game misses and the editor does not.
 - `project_health`: use it when the game is large, loads slowly or needs a cleanup. Confirm with the user before deleting what it lists as unused.

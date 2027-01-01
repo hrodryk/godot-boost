@@ -1,7 +1,7 @@
 extends RefCounted
 ## Parser for Godot's scene text format (.tscn).
 ##
-## Each section is {name, attrs, props}. Values are kept as raw text, so reading a scene
+## Each section is {name, attrs, props, start}, where start is its place in the text, with \n as line end. Values are kept as raw text, so reading a scene
 ## never loads its resources or runs its scripts.
 
 
@@ -19,6 +19,7 @@ static func parse(text: String) -> Array[Dictionary]:
 		elif c == "[":
 			var end := _value_end(src, i + 1, "]")
 			current = _parse_header(src.substr(i + 1, end - i - 1))
+			current.start = i
 			sections.append(current)
 			i = end + 1
 		else:

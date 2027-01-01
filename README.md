@@ -73,6 +73,8 @@ Your own content stays, including the project rules in `.ai/rules`.
 | `project_info` | Version, autoloads, input actions, layers, addons, scenes, classes and their signals |
 | `search_docs` | Searches the class reference of your Godot version, offline |
 | `scene_tree` | Shows a scene's nodes, scripts, groups, instances and signal connections, including what it inherits. Can add positions and sizes, and the inside of instances |
+| `build_room` | Writes the floor, walls and ceiling of a 3D room into a scene, with its openings, and changes them later |
+| `check_level` | Measures a 3D level: what a body can reach by walking and jumping, tight places, places without a way back, blocks that flicker, and a map in text |
 | `check_scripts` | Compiles scripts and reports errors with file and line |
 | `check_scenes` | Loads scenes and reports missing files, repeated IDs, properties that do not exist, exported nodes that lead nowhere and broken signal connections |
 | `import_project` | Imports new and changed files, and lists what was imported and what failed |
@@ -91,6 +93,8 @@ Your own content stays, including the project rules in `.ai/rules`.
 `check_scenes` also finds mistakes that Godot ignores in silence, such as a connection to a method that was renamed. It creates the scenes without running `_ready()`, so it does not replace `run_project`.
 
 `take_pictures` opens a window for a moment, because Godot draws nothing without one. The game runs in it with an empty `user://` folder, so your saves and settings are not used or changed. The pictures stay in `.godot/godot_boost/pictures`.
+
+`check_level` works with collision shapes, so it does not know what a door, a ladder or a moving platform does. Jumps are estimates.
 
 `project_health` follows paths, UIDs, class names and `preload()` through the whole project, without running it. Code can also open files by names that it builds, so check a file before deleting it.
 
@@ -162,7 +166,7 @@ The addon removes itself, `.mcp.json` and `.godot-boost.json` from exported game
 
 ## Security
 
-`run_gdscript`, `run_project`, `export_project`, `run_tests`, `check_scripts` and `check_scenes` run code from your project, or written by the agent, with your user's permissions. Autoloads start too, so code that writes to `user://` on startup will do so. Keep your agent's approval prompts on for these tools if that is a concern.
+`run_gdscript`, `run_project`, `export_project`, `run_tests`, `take_pictures`, `check_level`, `check_scripts` and `check_scenes` run code from your project, or written by the agent, with your user's permissions. Autoloads start too, so code that writes to `user://` on startup will do so. Keep your agent's approval prompts on for these tools if that is a concern.
 
 ## Limits
 

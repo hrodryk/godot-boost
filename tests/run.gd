@@ -907,7 +907,7 @@ func test_z3_protocol() -> bool:
 	eq(_client.reply_id(), 103)
 	# Multibyte characters arrive whole.
 	has(_client.tool("é✓"), "Unknown tool \"é✓\"")
-	eq(_client.request("tools/list").result.tools.size(), 14)
+	eq(_client.request("tools/list").result.tools.size(), 16)
 	eq(int(_client.request("nope").error.code), -32601)
 	has(_client.tool("nope"), "Unknown tool")
 	has(_client.tool("scene_tree"), "Missing argument \"path\"")
@@ -1104,11 +1104,11 @@ func test_z8c_rules_can_be_turned_off() -> bool:
 	has_not(_read("CLAUDE.md"), "## Project rules")
 	check(not FileAccess.file_exists(_game.path_join(".claude/skills/godot-infer-conventions/SKILL.md")), "rules skill removed")
 	check(FileAccess.file_exists(_game.path_join(".ai/rules/scene-scripts.md")), "recorded rules are kept")
-	eq(_client.request("tools/list").result.tools.size(), 12)
+	eq(_client.request("tools/list").result.tools.size(), 14)
 	has(_client.tool("record_rule", {"glob": "a", "title": "t", "note": "n"}), "Unknown tool")
 	_install(["--rules"])
 	has(_read("CLAUDE.md"), "Scene scripts (`.ai/rules/scene-scripts.md`)")
-	eq(_client.request("tools/list").result.tools.size(), 14)
+	eq(_client.request("tools/list").result.tools.size(), 16)
 	return true
 
 
@@ -1121,25 +1121,122 @@ func test_z7b_greybox_skill_examples() -> bool:
 		var index := blocks.find_custom(func(b: String) -> bool: return start in b)
 		return blocks[index] if index != -1 else ""
 	var level: String = find.call("[gd_scene")
-	var probe: String = find.call("var level_path")
+	var probe: Dictionary = JSON.parse_string(RegEx.create_from_string("(?s)```json\\n(.+?)\\n```").search(skill.replace("\r", "")).get_string(1))
 	_write("levels/block.gd", find.call("class_name Block"))
 	_write("levels/level_navigation.gd", find.call("class_name LevelNavigation"))
 	_write("levels/block.tscn", "[gd_scene format=3]\n[ext_resource type=\"Script\" path=\"res://levels/block.gd\" id=\"1\"]\n[node name=\"Block\" type=\"StaticBody3D\"]\nscript = ExtResource(\"1\")\n[node name=\"MeshInstance3D\" type=\"MeshInstance3D\" parent=\".\"]\n[node name=\"CollisionShape3D\" type=\"CollisionShape3D\" parent=\".\"]\n")
 	_write("levels/level.tscn", level)
 	has(_client.tool("check_scripts", {"paths": ["levels"]}), "OK: 2 script")
-	var output := _client.tool("run_gdscript", {"code": probe})
-	has(output, "Reachable, 11.")
+	var output := _client.tool("check_level", probe)
+	has(output, "- A Goal: 11.")
 	# The opening is the only tight place: 2 wide and 2.5 high.
-	has(output, "2.0 wide, 2.5 high")
+	has(output, "- TIGHT, on the way to A: 2.0 m wide and 2.5 m high around (")
+	eq(output.count("TIGHT"), 1)
 	has_not(output, "ERROR")
 	has_not(output, "WARNING")
 	# The navigation script finds the blocks below it.
 	eq(_client.tool("run_gdscript", {"code": "var region := LevelNavigation.new()\nregion.navigation_mesh = NavigationMesh.new()\nregion.navigation_mesh.geometry_parsed_geometry_type = 1\nregion.add_child(load(\"res://levels/level.tscn\").instantiate())\nadd_child(region)\nreturn region.navigation_mesh.get_polygon_count() > 0"}), "=> true")
 	# A block in the opening closes the way.
 	_write("levels/level.tscn", level.replace("0, 3.25, -5)\nsize = Vector3(2, 1.5, 0.5)", "0, 2, -5)\nsize = Vector3(2, 4, 0.5)"))
-	has(_client.tool("run_gdscript", {"code": probe}), "NOT REACHABLE on the ground.")
+	has(_client.tool("check_level", probe), "- NOT REACHED: A Goal, at (0.0, 0.0, -8.0)")
 	print("    ", output.replace("\n", "\n    "))
 	_remove(_game.path_join("levels"))
+	return true
+
+
+func test_z6e_build_room_and_check_level() -> bool:
+	for wrong: Array in [
+		[{"room": "a/b"}, "room must be a valid node name"], [{"size": [0, 3, 3]}, "must be above 0"], [{"corner": [0, 0]}, "need 3 numbers"],
+		[{"openings": [{"side": "up", "at": 0, "width": 1}]}, "openings, item 1: Invalid value for \"side\""], [{"openings": [{"side": "north", "at": 9.5, "width": 2}]}, "goes past the wall, which is inside from 0 to 10 in x"],
+		[{"openings": [{"side": "north", "at": 3, "width": 2}, {"side": "north", "at": 4, "width": 2}]}, "overlaps the one at 3"], [{"sides": ["west"], "openings": [{"side": "north", "at": 3, "width": 2}]}, "has no wall on that side"],
+		[{"openings": [{"side": "north", "at": 3, "width": 2, "height": 5}]}, "higher than the wall"], [{"wall_properties": "color"}, "is not written as in a .tscn"],
+		[{"parent": "Nope"}, "There is no node \"Nope\""], [{"scene": "../x.tscn"}, "inside the project"], [{"block": "nope.tscn"}, "Block not found"],
+	]:
+		has(_client.tool("build_room", {"scene": "halls/hall.tscn", "room": "First", "corner": [0, 0, 0], "size": [10, 4, 8]}.merged(wrong[0], true)), wrong[1])
+	check(not FileAccess.file_exists(_game.path_join("halls/hall.tscn")), "nothing is written after a mistake")
+
+	# Two rooms that share a wall, without a block scene.
+	var first := {"scene": "halls/hall.tscn", "room": "First", "corner": [0, 0, 0], "size": [10, 4, 8], "openings": [{"side": "north", "at": 5, "width": 2, "height": 3}]}
+	var second := {"scene": "halls/hall.tscn", "room": "Second", "corner": [0, 0, -6.5], "size": [10, 4, 6], "sides": ["north", "west", "east"]}
+	var output := _client.tool("build_room", first)
+	print("    ", output.replace("\n", "\n    "))
+	has(output, "Added First in res://halls/hall.tscn, with 7 pieces:")
+	has(output, "- WallNorth2: center (5, 3.5, -0.25), size (2, 1, 0.5)")
+	_client.tool("build_room", second)
+	_write("halls/hall.tscn", FileAccess.get_file_as_string(_game.path_join("halls/hall.tscn")).replace("\r", "")
+			+ "\n[node name=\"Start\" type=\"Marker3D\" parent=\".\"]\ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 0, 6)\n\n[node name=\"Goal\" type=\"Marker3D\" parent=\".\"]\ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 0, -4)\n")
+	has(_client.tool("check_scenes", {"paths": ["halls"]}), "OK: 1 scene(s) load without problems.")
+	var walk := {"scene": "halls/hall.tscn", "start": "Start", "goals": ["Goal", "Second"], "min_width": 3}
+	output = _client.tool("check_level", walk)
+	print("    ", output.replace("\n", "\n    "))
+	has(output, "- A Goal: 10.")
+	has(output, "- B Second: ")
+	has(output, ", and 100% of its ground can be reached")
+	has(output, "1 thing(s) to look at:\n- TIGHT, on the way to A, B: 2.0 m wide and 3.0 m high around (")
+	has(output, "S start, letters goals")
+
+	# The same room again, without the opening: only its own pieces change, and what was added to them stays.
+	var text := FileAccess.get_file_as_string(_game.path_join("halls/hall.tscn"))
+	_write("halls/hall.tscn", text.replace("[node name=\"WallNorth1\" type=\"CSGBox3D\" parent=\"First\"]", "[node name=\"WallNorth1\" type=\"CSGBox3D\" parent=\"First\" groups=[\"old\"]]"))
+	output = _client.tool("build_room", first.merged({"openings": []}, true))
+	has(output, "Updated First in")
+	has(output, "Removed, because the room no longer has them: WallNorth2, WallNorth3")
+	var closed := FileAccess.get_file_as_string(_game.path_join("halls/hall.tscn"))
+	has(closed, "parent=\"First\" groups=[\"old\"]]\ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 2, -0.25)\n")
+	has(closed, "[node name=\"Goal\"")
+	output = _client.tool("check_level", walk)
+	has(output, "- NOT REACHED: A Goal, at (5.0, 0.0, -4.0)")
+	has(output, "- GROUND NOT REACHED: ")
+	has(output, "- NOT REACHED: B Second")
+	has(output, "on Second/Floor")
+	# Opening it again gives the first file, and doing it twice changes nothing.
+	_client.tool("build_room", first)
+	var again := FileAccess.get_file_as_string(_game.path_join("halls/hall.tscn"))
+	_client.tool("build_room", first)
+	eq(FileAccess.get_file_as_string(_game.path_join("halls/hall.tscn")), again)
+	has(_client.tool("check_level", walk), "- A Goal: 10.")
+	_write("halls/hall.tscn", again + "\n[node name=\"Torch\" type=\"Node3D\" parent=\"First/WallNorth3\"]\n")
+	has(_client.tool("build_room", first.merged({"openings": []}, true)), "First/WallNorth3 is no longer needed, but there are nodes below it")
+
+	# A room of the project's own blocks, in a scene with Windows line ends, signals and another room.
+	_write("halls/block.gd", "@tool\nextends StaticBody3D\n@export var size := Vector3.ONE:\n\tset(value):\n\t\tsize = value\n\t\t$Shape.shape = BoxShape3D.new()\n\t\t$Shape.shape.size = size\n")
+	_write("halls/block.tscn", "[gd_scene format=3]\n[ext_resource type=\"Script\" path=\"res://halls/block.gd\" id=\"1\"]\n[node name=\"Block\" type=\"StaticBody3D\"]\nscript = ExtResource(\"1\")\n[node name=\"Shape\" type=\"CollisionShape3D\" parent=\".\"]\n")
+	_write("halls/own.tscn", "[gd_scene format=3]\r\n\r\n[node name=\"Own\" type=\"Node3D\"]\r\n\r\n[node name=\"Rooms\" type=\"Node3D\" parent=\".\"]\r\n\r\n[connection signal=\"ready\" from=\".\" to=\"Rooms\" method=\"show\"]\r\n")
+	has(_client.tool("build_room", {"scene": "halls/own.tscn", "room": "Den", "parent": "Rooms", "corner": [0, 0, 0], "size": [4, 3, 4], "block": "halls/block.tscn"}), "Added Rooms/Den")
+	text = FileAccess.get_file_as_string(_game.path_join("halls/own.tscn"))
+	eq(text.count("\n"), text.count("\r\n"))
+	eq(text.count("[ext_resource"), 1)
+	eq(text.count("instance=ExtResource(\"block\")"), 5)
+	check(text.find("[connection") > text.find("WallEast1"), "the connections stay at the end")
+	eq(_client.tool("check_scenes", {"paths": ["halls/own.tscn"]}), "OK: 1 scene(s) load without problems.")
+	has(_client.tool("check_level", {"scene": "halls/own.tscn", "start": "2, 0, 2"}), "0 thing(s) to look at.")
+
+	# A field with a pit 3 deep, a gap of 3 to an island, a step, a ramp, a door and a body that moves.
+	var box := func(name: String, center: String, size: String, more := "") -> String:
+		return "[node name=\"%s\" type=\"CSGBox3D\" parent=\".\"]\ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, %s)\nuse_collision = true\nsize = Vector3(%s)\n%s" % [name, center, size, more]
+	_write("halls/field.tscn", "[gd_scene format=3]\n[sub_resource type=\"StandardMaterial3D\" id=\"m\"]\nalbedo_color = Color(1, 0, 0, 1)\n[sub_resource type=\"SphereShape3D\" id=\"s\"]\n[node name=\"Field\" type=\"Node3D\"]\n"
+			+ box.call("Floor", "0, -0.5, 0", "10, 1, 10") + box.call("PitFloor", "0, -3.5, 7", "10, 1, 4") + box.call("PitWall", "0, -2, 9.5", "10, 4, 1") + box.call("PitWest", "-5.5, -2, 7", "1, 4, 5") + box.call("PitEast", "5.5, -2, 7", "1, 4, 5")
+			+ box.call("Island", "10, -0.5, -1", "4, 1, 4") + box.call("Ledge", "0, 0.25, -4", "10, 0.5, 2") + box.call("Patch", "0, -0.5, 1", "2, 1, 2", "material = SubResource(\"m\")\n")
+			+ "[node name=\"Ball\" type=\"RigidBody3D\" parent=\".\"]\ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)\n[node name=\"Shape\" type=\"CollisionShape3D\" parent=\"Ball\"]\nshape = SubResource(\"s\")\n")
+	var field := {"scene": "halls/field.tscn", "start": "0, 0, 3", "goals": ["Island", "0, 0.5, -4", "0, -3, 7"], "map": false}
+	field.goals[0] = "10, 0, 0"
+	output = _client.tool("check_level", field)
+	print("    ", output.replace("\n", "\n    "))
+	for expected in ["- NOT REACHED: A 10, 0, 0", "- NOT REACHED: B 0, 0.5, -4", "- C 0, -3, 7: ", "NO WAY BACK to the start from ", "on PitFloor", "EDGE WITH NOTHING BELOW: around (", "FLICKERS: Floor and Patch have a side in the same place, at y = 0.0, 4.0 m²"]:
+		has(output, expected)
+	output = _client.tool("check_level", field.merged({"jump_height": 1.0, "jump_distance": 2.5}))
+	has(output, "- NOT REACHED: A ")
+	has(output, "- B 0, 0.5, -4: ")
+	has(output, "NO WAY BACK")
+	output = _client.tool("check_level", field.merged({"jump_height": 1.0, "jump_distance": 3.5}))
+	has(output, "- A 10, 0, 0: ")
+	output = _client.tool("check_level", field.merged({"step_height": 0.5}))
+	has_not(output, "NOT REACHED: B")
+	has(_client.tool("check_level", field.merged({"without": ["Floor", "Patch"]})), "Error: The body does not fit at the start")
+	has(_client.tool("check_level", field.merged({"without": ["Nope"]})), "Error: There is no node Nope to leave out.")
+	has(_client.tool("check_level", field.merged({"start": "Nope"}, true)), "Error: There is no node Nope to start from")
+	has(_client.tool("check_level", field.merged({"jump_height": 1})), "needs both jump_height and jump_distance")
+	_remove(_game.path_join("halls"))
 	return true
 
 
@@ -2157,7 +2254,7 @@ func _init() -> void:
 	print("= Run Summary")
 	quit(1)
 """)
-	eq(_client.request("tools/list").result.tools.size(), 15)
+	eq(_client.request("tools/list").result.tools.size(), 17)
 	has(_client.tool("run_tests"), "Error: No test scripts found.")
 	_write("checks/test_a.gd", "extends Node\n")
 	_write("checks/helper.gd", "extends Node\n")

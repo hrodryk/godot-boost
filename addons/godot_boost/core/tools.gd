@@ -14,6 +14,8 @@ const Importer := preload("importer.gd")
 const Exporter := preload("exporter.gd")
 const Health := preload("health.gd")
 const Pictures := preload("pictures.gd")
+const Room := preload("room.gd")
+const Level := preload("level.gd")
 const RULE_TOOLS: PackedStringArray = ["get_rules", "record_rule"]
 
 const READ_ONLY := {"readOnlyHint": true, "openWorldHint": false}
@@ -49,6 +51,56 @@ const DEFINITIONS: Array[Dictionary] = [
 			"layout": {"type": "boolean", "default": false, "description": "Include position, rotation, scale and size"},
 			"expand": {"type": "boolean", "default": false, "description": "Show the nodes inside instanced scenes too. Use it with node in large scenes"},
 			"node": {"type": "string", "default": "", "description": "Show only this node and what is below it, e.g. CrawlerRoom or Player/Visual"},
+		}},
+	},
+	{
+		"name": "build_room",
+		"description": "Writes the floor, walls and ceiling of a rectangular 3D room made of blocks into a scene, and cuts the openings in its walls. Use it instead of calculating the position of each piece by hand. Call it again with the same room name to change the room: its pieces are replaced, and everything else in the scene stays.",
+		"annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
+		"inputSchema": {"type": "object", "required": ["scene", "room", "corner", "size"], "properties": {
+			"scene": {"type": "string", "description": "The .tscn to change. It is created if it does not exist"},
+			"room": {"type": "string", "description": "Name of the Node3D that holds the pieces, e.g. Library. It is created if it does not exist"},
+			"parent": {"type": "string", "default": ".", "description": "Node of the scene that holds the room"},
+			"corner": {"type": "array", "items": {"type": "number"}, "description": "[x, y, z] of the corner inside the room with the lowest numbers: its west and north side, on top of the floor. North is -z. Measured from the room's node, which is at 0 when the tool creates it"},
+			"size": {"type": "array", "items": {"type": "number"}, "description": "[x, y, z] of the free space inside, where y is the height"},
+			"openings": {"type": "array", "default": [], "description": "Doorways, windows and passages", "items": {"type": "object", "required": ["side", "at", "width"], "properties": {
+				"side": {"type": "string", "enum": ["north", "south", "west", "east"]},
+				"at": {"type": "number", "description": "Center of the opening, as a position: x in the north and south walls, z in the others"},
+				"width": {"type": "number", "minimum": 0.01},
+				"height": {"type": "number", "minimum": 0, "default": 0, "description": "0 goes up to the top of the wall"},
+				"bottom": {"type": "number", "minimum": 0, "default": 0, "description": "Distance from the floor, for a window"},
+			}}},
+			"sides": {"type": "array", "items": {"type": "string"}, "default": ["north", "south", "west", "east"], "description": "Walls to make. Leave out the one that the room next to it already has"},
+			"wall": {"type": "number", "minimum": 0.01, "default": 0.5, "description": "Thickness of the walls, which are outside of size"},
+			"floor": {"type": "number", "minimum": 0, "default": 0.5, "description": "Thickness of the floor. 0 makes none"},
+			"ceiling": {"type": "number", "minimum": 0, "default": 0, "description": "Thickness of the ceiling. 0 makes none"},
+			"block": {"type": "string", "default": "", "description": "The project's scene for a block, with its origin in the center and an exported size: Vector3. Omit to use CSGBox3D"},
+			"floor_properties": {"type": "string", "default": "", "description": "More properties for the floor, one on each line, written as in a .tscn, e.g. color = Color(0.5, 0.5, 0.5, 1)"},
+			"wall_properties": {"type": "string", "default": "", "description": "The same, for the walls and the ceiling"},
+		}},
+	},
+	{
+		"name": "check_level",
+		"description": "Measures a 3D level by its collision shapes: what a body of the given size can reach from the start by walking, dropping and jumping, how long and how tight the way to each goal is, places without a way back, ground that is not reached, edges with nothing below and blocks that flicker. Draws a map from above in text. Use it after building or changing a level, and to understand one that exists. The level starts for a moment without a window, with an empty user:// folder.",
+		"annotations": EXECUTES,
+		"inputSchema": {"type": "object", "required": ["scene", "start"], "properties": {
+			"scene": {"type": "string"},
+			"start": {"type": "string", "description": "Node where the body starts, by its path from the scene root, or a position such as 0, 0, 15"},
+			"goals": {"type": "array", "items": {"type": "string"}, "default": [], "description": "Nodes or positions that it has to get to, such as doors, items and exits"},
+			"without": {"type": "array", "items": {"type": "string"}, "default": [], "description": "Nodes to take out first, such as a door that the player can open"},
+			"node": {"type": "string", "default": "", "description": "Measure only the space around this node, such as one room. The start has to be inside"},
+			"body_radius": {"type": "number", "minimum": 0.05, "maximum": 50, "default": 0.5},
+			"body_height": {"type": "number", "minimum": 0.1, "maximum": 100, "default": 1.8},
+			"step_height": {"type": "number", "minimum": 0, "maximum": 20, "default": 0, "description": "The highest step that the body climbs without jumping. move_and_slide() alone climbs none"},
+			"max_slope": {"type": "number", "minimum": 0, "maximum": 89, "default": 45, "description": "Degrees"},
+			"jump_height": {"type": "number", "minimum": 0, "maximum": 100, "default": 0},
+			"jump_distance": {"type": "number", "minimum": 0, "maximum": 200, "default": 0, "description": "The longest jump on flat ground, from edge to edge"},
+			"min_width": {"type": "number", "minimum": 0, "default": 0, "description": "Reports the places narrower than this on the way to the goals"},
+			"min_height": {"type": "number", "minimum": 0, "default": 0},
+			"mask": {"type": "integer", "minimum": 1, "maximum": 4294967295, "default": 4294967295, "description": "Collision layers of the scenery, as a number. Characters and rigid bodies are always left out"},
+			"cell": {"type": "number", "minimum": 0.05, "maximum": 10, "default": 0.25, "description": "Distance between measures, in meters. Smaller is more exact and slower"},
+			"map": {"type": "boolean", "default": true},
+			"seconds": {"type": "number", "minimum": 1, "maximum": 600, "default": 120, "description": "Time limit"},
 		}},
 	},
 	{
@@ -417,6 +469,27 @@ func _run_project(args: Dictionary) -> String:
 		"%d distinct issue(s):\n%s" % [issues.size(), Output.format_issues(issues)] if issues else "No errors or warnings.",
 		Output.tail(result.output, 60, 8_000),
 	]
+
+
+func _build_room(args: Dictionary) -> String:
+	var scene := Project.to_res(args.scene)
+	if scene.is_empty() or scene.get_extension() != "tscn":
+		return "Error: scene must be a .tscn inside the project."
+	args.scene = scene
+	if args.block:
+		var block := Project.to_res(args.block)
+		if block.is_empty() or not FileAccess.file_exists(block):
+			return "Error: Block not found: " + args.block
+		args.block = block
+	return Room.build(args)
+
+
+func _check_level(args: Dictionary) -> String:
+	var scene := Project.to_res(args.scene)
+	if scene.is_empty() or not FileAccess.file_exists(scene):
+		return "Error: Scene not found: " + args.scene
+	args.scene = scene
+	return Level.check(args)
 
 
 func _take_pictures(args: Dictionary) -> Dictionary:

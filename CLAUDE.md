@@ -107,6 +107,17 @@ The `lmms` MCP server writes songs for LMMS, a music program. When it is availab
 - After the user changes a song in LMMS, call `open_project` again before you edit it. The server still has the old version, and saving it would erase their changes. Before `new_project`, save the open song.
 - You cannot hear the result. Measure it with the script in the skill, then use `open_in_lmms` or the exported file to let the user listen.
 
+## SFX Brew
+
+The `sfxbrew` MCP server creates sound effects by synthesis, on the user's computer. When it is available:
+
+- Follow the `godot-sound-effects` skill to create, measure and choose a sound, and `godot-audio` to play it in the game.
+- Build sounds with `render_patch`. More than half of the presets of `generate_sfx` contain recordings made by other people, and their descriptions do not say it. When a layer of the returned patch has `"type": "sample"`, the sound has one. Use those only if the user accepts recordings.
+- Give full paths, in a folder outside the project. `render_patch` and `generate_sfx` replace existing files without asking.
+- Save the patch of each sound that is used. The server does not keep it, and without it the sound cannot be changed later.
+- `generate_music` can download a library of 51 MB the first time. Ask before you use it.
+- You cannot hear the result. Measure it with the script in the skill, then let the user listen.
+
 ## GDScript
 
 - Type everything: `var speed: float = 200.0`, `func hit(amount: int) -> void:`, `Array[Enemy]`. Use `:=` only when the type is obvious on that line.

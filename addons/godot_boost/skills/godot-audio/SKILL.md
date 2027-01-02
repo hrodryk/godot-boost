@@ -13,7 +13,7 @@ You cannot hear the result, so measure what can be measured and leave the rest t
 2. Run the script in step 2 to see what exists.
 3. Search the scripts for `.play()`, `AudioServer` and `AudioStreamPlayer`, to find who starts sounds and where volumes are set. Follow that pattern.
 4. Check whether noise is also a rule of the game, such as enemies that hear the player. If it is, keep its range in its own value, and do not read it from the volume of the sound.
-5. Do not take sounds from the internet by yourself. Ask the user for the files, and note the origin and license of each one where the project keeps them.
+5. Do not take sounds from the internet by yourself. Ask the user for the files, and note the origin and license of each one where the project keeps them. To create new ones, follow the `godot-sound-effects` skill.
 
 ## 2. Measure the files
 

@@ -21,6 +21,7 @@
 - New skill, `godot-game-pacing`, for the rhythm of a whole route in any kind of game: planning its stretches, measuring the time and what the player has left in each one, and finding places that trap the player. It has a script that plays the route many times, in different ways.
 - New skill, `godot-playtesting`, for playtests of any kind of game: choosing the question and the people, recording a session with permission, the guide for who watches, and turning the results into decisions. It has a script that reads the recordings of each round.
 - New skill, `godot-music`, for original music in any kind of game: planning a piece, composing, mixing, exporting and letting the user judge it. It has a script that turns an exported piece into a loop without clicks that keeps its echo, and measures distortion, loudness and what the music covers.
+- New skill, `godot-sound-effects`, for original sound effects in any kind of game: planning a sound, building it in layers, fitting it to its animation, and making variations. It has a script that brings the versions to the same volume, and finds the ones that are late, cut, repeated or too low for small speakers.
 - New skill, `godot-design-documents`, for documents that agree with each other and with the game: where each fact belongs, what to update after a change, and how to look for conflicts. It has a script that finds links, files, sections, names and numbers that no longer match.
 - New skill, `godot-infer-conventions`, which proposes rules from the existing code.
 - The guidelines tell agents to load the skills that fit a task before starting it.
@@ -32,7 +33,7 @@
 - New skill, `godot-export`, for making a build: writing the preset, choosing the files, versions with their own behavior, and what to check.
 - `scene_tree` shows the nodes that come from an inherited scene. New options: `layout` for positions, rotations and sizes, `expand` for the inside of instances, and `node` for a single branch.
 - The GUT skill runs tests with `--fixed-fps 60`, so tests that wait for physics or time finish much faster.
-- When the project also uses the [godot-mcp-runtime](https://github.com/Erodenn/godot-mcp-runtime), [MCP for Blender](https://github.com/ahujasid/mcp-for-blender), [Linear](https://linear.app/docs/mcp) or [LMMS](https://github.com/ZipseLu/lmms-mcp) server, the guidelines tell agents how to use it together with Godot Boost.
+- When the project also uses the [godot-mcp-runtime](https://github.com/Erodenn/godot-mcp-runtime), [MCP for Blender](https://github.com/ahujasid/mcp-for-blender), [Linear](https://linear.app/docs/mcp), [LMMS](https://github.com/ZipseLu/lmms-mcp) or [SFX Brew](https://github.com/2365836149-sketch/sfxbrew) server, the guidelines tell agents how to use it together with Godot Boost.
 - Guidelines for Godot 4.7 and 4.8.
 - The performance skill profiles with a server that controls the running game when there is one, instead of always asking the user.
 - The performance skill shows how to reuse the objects of physics queries, including the faster methods of Godot 4.8.

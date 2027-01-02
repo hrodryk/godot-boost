@@ -526,6 +526,9 @@ func test_companion_server_detection() -> bool:
 	eq(Installer.find_server("[mcp_servers.linear]\nurl = \"https://mcp.linear.app/mcp\"\n", true, linear), "linear")
 	eq(Installer.find_server(json, false, linear), "")
 	eq(Installer.find_server("{\"mcpServers\": {\"songs\": {\"command\": \"uvx\", \"args\": [\"--from\", \"git+https://github.com/ZipseLu/lmms-mcp.git@abc\", \"lmms-mcp\"]}}}", false, Installer.COMPANIONS["lmms"]), "songs")
+	for args: String in ["[\"-y\", \"sfxbrew\", \"mcp\"]", "[\"-y\", \"sfxbrew@0.5.0\", \"mcp\"]"]:
+		eq(Installer.find_server("{\"mcpServers\": {\"noises\": {\"command\": \"npx\", \"args\": %s}}}" % args, false, Installer.COMPANIONS["sfxbrew"]), "noises")
+	eq(Installer.find_server(json, false, Installer.COMPANIONS["sfxbrew"]), "")
 	eq(Installer.find_server("[mcp_servers.blender]\ncommand = \"uvx\"\nargs = [\"mcp-for-blender\"]\n", true, blender), "blender")
 	return true
 
@@ -741,7 +744,7 @@ func test_docs_search() -> bool:
 ## Every engine class and member named in the guidelines and skills must exist.
 func _check_documented_apis(docs: Docs) -> void:
 	var files := PackedStringArray()
-	for dir in ["guidelines", "skills/godot-3d-environments", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-character-animation", "skills/godot-design-documents", "skills/godot-music", "skills/godot-enemies-and-bosses", "skills/godot-export", "skills/godot-game-balance", "skills/godot-game-pacing", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-playtesting", "skills/godot-saving", "skills/godot-scenes-and-signals"]:
+	for dir in ["guidelines", "skills/godot-3d-environments", "skills/godot-3d-greybox", "skills/godot-3d-lighting", "skills/godot-3d-models", "skills/godot-audio", "skills/godot-character-animation", "skills/godot-design-documents", "skills/godot-music", "skills/godot-enemies-and-bosses", "skills/godot-export", "skills/godot-game-balance", "skills/godot-game-pacing", "skills/godot-gut-testing", "skills/godot-menus-and-controls", "skills/godot-performance", "skills/godot-playtesting", "skills/godot-saving", "skills/godot-scenes-and-signals", "skills/godot-sound-effects"]:
 		for file in DirAccess.get_files_at("res://addons/godot_boost/" + dir):
 			files.append("res://addons/godot_boost/%s/%s" % [dir, file])
 	var ignored := ["GutTest", "PascalCase"]
@@ -806,11 +809,13 @@ func test_z2b_companion_server_guidelines() -> bool:
 	config.mcpServers["tasks"] = {"type": "http", "url": "https://mcp.linear.app/mcp"}
 	config.mcpServers["b3d"] = {"command": "uvx", "args": ["mcp-for-blender"]}
 	config.mcpServers["songs"] = {"command": "uvx", "args": ["lmms-mcp"]}
+	config.mcpServers["noises"] = {"command": "npx", "args": ["-y", "sfxbrew", "mcp"]}
 	_write(".mcp.json", JSON.stringify(config))
 	_install([])
 	has(_read("CLAUDE.md"), "The `b3d` MCP server controls Blender")
 	has(_read("CLAUDE.md"), "The `tasks` MCP server gives access")
 	has(_read("CLAUDE.md"), "The `songs` MCP server writes songs")
+	has(_read("CLAUDE.md"), "The `noises` MCP server creates sound effects")
 	has(_read("CLAUDE.md"), "Use `live` for anything visual")
 	has_not(_read("CLAUDE.md"), "{{")
 	# Only Claude Code has the server, so the file that Cursor and Codex read stays the same.
@@ -821,6 +826,7 @@ func test_z2b_companion_server_guidelines() -> bool:
 	has_not(_read("CLAUDE.md"), "## Blender")
 	has_not(_read("CLAUDE.md"), "## Linear")
 	has_not(_read("CLAUDE.md"), "## LMMS")
+	has_not(_read("CLAUDE.md"), "## SFX Brew")
 	return true
 
 
@@ -2162,11 +2168,54 @@ func test_z7o_music_skill_examples() -> bool:
 	return true
 
 
-func _write_tone(path: String, count: int, pitch: float, volume: float) -> void:
+func test_z7o2_sound_effects_skill_examples() -> bool:
+	# The script in the skill must work exactly as written there, except for the files.
+	var skill := FileAccess.get_file_as_string("res://addons/godot_boost/skills/godot-sound-effects/SKILL.md").replace("\r", "")
+	var code := RegEx.create_from_string("(?s)```gdscript\\n(.+?)\\n```\\n").search(skill).get_string(1)
+	var patch: Variant = JSON.parse_string(RegEx.create_from_string("(?s)```json\\n(.+?)\\n```\\n").search(skill).get_string(1))
+	check(patch is Dictionary and patch.layers.size() == 3, "the example patch is valid JSON")
+	_write_tone("raw/now.wav", 8820, 1000.0, 0.2)
+	_write_tone("raw/high.wav", 8820, 1500.0, 0.6, true)
+	_write_tone("raw/again.wav", 8820, 1500.0, 0.6, true)
+	_write_tone("raw/low.wav", 8820, 50.0, 0.6)
+	_write_tone("raw/loud.wav", 8820, 1000.0, 3.0)
+	_write_tone("raw/cut.wav", 8831, 1000.0, 0.5)
+	var pairs := PackedStringArray()
+	for file: String in ["high", "again", "low", "loud", "cut", "missing"]:
+		pairs.append("\"res://raw/%s.wav\": \"res://sounds/%s.wav\"" % [file, file])
+	code = code.replace("REFERENCE: String = \"\"", "REFERENCE: String = \"res://raw/now.wav\"")
+	code = code.replace("\"C:/path/raw/hit_1.wav\": \"C:/path/hit_1.wav\",", ", ".join(pairs))
+	var output := _client.tool("run_gdscript", {"code": code})
+	print("    ", output.replace("\n", "\n    "))
+	var lines: Dictionary[String, String] = {}
+	for line in output.split("\n"):
+		lines[line.get_slice(" | ", 0).get_file()] = line
+	has(lines.get("now.wav", ""), "| reference")
+	var volume: String = lines.get("now.wav", "").get_slice(" | ", 3)
+	for file: String in ["high.wav", "loud.wav", "cut.wav"]:
+		check(absf(lines.get(file, "").get_slice(" | ", 3).to_float() - volume.to_float()) <= 1.0, file + " has the volume of the reference")
+	eq(lines.get("high.wav", "").get_slice(" | ", 6), "")
+	has(lines.get("again.wav", ""), "SAME as high.wav")
+	has(lines.get("low.wav", ""), "ALMOST ONLY LOW")
+	has(lines.get("low.wav", ""), "QUIETER than the reference")
+	has(lines.get("loud.wav", ""), "DISTORTED")
+	has(lines.get("cut.wav", ""), "CUT at the end")
+	has(lines.get("missing.wav", ""), "CANNOT BE READ")
+	has_not(output, "SCRIPT ERROR")
+	# Without a reference, every sound gets the same peak.
+	output = _client.tool("run_gdscript", {"code": code.replace("res://raw/now.wav", "")})
+	has(output, "| -3.0 |")
+	has_not(output, "| reference")
+	for path in ["raw", "sounds"]:
+		_remove(_game.path_join(path))
+	return true
+
+
+func _write_tone(path: String, count: int, pitch: float, volume: float, fades := false) -> void:
 	var data := PackedByteArray()
 	data.resize(count * 4)
 	for i in count:
-		var value := clampi(roundi(sin(TAU * pitch * i / 44100.0) * volume * 32767.0), -32768, 32767)
+		var value := clampi(roundi(sin(TAU * pitch * i / 44100.0) * volume * (1.0 - float(i) / count if fades else 1.0) * 32767.0), -32768, 32767)
 		data.encode_s16(i * 4, value)
 		data.encode_s16(i * 4 + 2, value)
 	var stream := AudioStreamWAV.new()
